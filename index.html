@@ -12,13 +12,10 @@
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=3">
+<link rel="stylesheet" href="styles.css?v=4">
 <script>
-  // La intro animada se ve una vez por visita (y nunca si la persona pidió menos movimiento)
-  try {
-    if (sessionStorage.getItem('n1-intro') || matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('no-intro');
-    else sessionStorage.setItem('n1-intro', '1');
-  } catch (e) {}
+  // La intro animada se ve cada vez que se abre la web (salvo que la persona pida menos movimiento)
+  try { if (matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('no-intro'); } catch (e) {}
 </script>
 </head>
 <body>
@@ -70,6 +67,6 @@
 </footer>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
-<script src="app.js?v=3"></script>
+<script src="app.js?v=4"></script>
 </body>
 </html>
