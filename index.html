@@ -13,8 +13,35 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
+<script>
+  // La intro animada se ve una vez por visita (y nunca si la persona pidió menos movimiento)
+  try {
+    if (sessionStorage.getItem('n1-intro') || matchMedia('(prefers-reduced-motion: reduce)').matches) document.documentElement.classList.add('no-intro');
+    else sessionStorage.setItem('n1-intro', '1');
+  } catch (e) {}
+</script>
 </head>
 <body>
+<div id="intro" role="button" tabindex="0" aria-label="N+1 presenta Garage. Tocá para saltar la intro">
+  <div class="i-streaks" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+  <div class="i-flash" aria-hidden="true"></div>
+  <div class="i-stage">
+    <div class="i-rise">
+      <div class="i-shake">
+        <div class="i-pop">
+          <img class="i-n" src="intro-n.png" alt="" width="280" height="77">
+          <img class="i-plus" src="intro-plus.png" alt="" width="280" height="77">
+        </div>
+      </div>
+    </div>
+    <div class="i-text">
+      <span class="i-pre">PRESENTA</span>
+      <span class="i-title">GARAGE</span>
+      <span class="i-line"></span>
+      <span class="i-tag">Rutas y experiencias sin fin</span>
+    </div>
+  </div>
+</div>
 <a class="skip" href="#main">Ir al contenido</a>
 <header class="top">
   <div class="wrap top-in">

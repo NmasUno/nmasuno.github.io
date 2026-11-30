@@ -136,3 +136,40 @@ textarea{min-height:110px;resize:vertical}
 #toast.on{opacity:1}
 @media (max-width:600px){.sec h2,.cta h2{font-size:32px}.info h1{font-size:32px}.hist{padding:20px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+
+/* ---------- Intro animada (igual que la app: acelera, la N y el +1 chocan, sube y aparece el texto) ---------- */
+#intro{position:fixed;inset:0;z-index:100;background:#000;display:flex;align-items:center;justify-content:center;overflow:hidden;cursor:pointer;animation:i-out .45s ease-in 3s forwards}
+.no-intro #intro{display:none}
+#intro.gone{animation:i-out .3s ease-in forwards}
+.i-stage{position:relative;display:flex;flex-direction:column;align-items:center}
+.i-rise{animation:i-rise .6s cubic-bezier(.65,0,.35,1) 1.25s both}
+.i-shake{animation:i-shake .04s linear .15s 10 alternate}
+.i-pop{position:relative;width:280px;height:77px;animation:i-pop .45s ease-out .92s both}
+.i-pop img{position:absolute;inset:0;width:100%;height:100%}
+.i-n{animation:i-split-l .36s .56s both}
+.i-plus{animation:i-split-r .36s .56s both}
+.i-flash{position:absolute;inset:0;background:#fff;opacity:0;animation:i-flash .5s ease-out .92s both;pointer-events:none}
+.i-streaks i{position:absolute;left:0;height:3px;border-radius:2px;background:#3DFB05;opacity:0;animation:i-streak .9s cubic-bezier(.55,0,1,.45) both}
+.i-streaks i:nth-child(1){top:22%;width:42%;animation-delay:.25s}
+.i-streaks i:nth-child(2){top:34%;width:28%;background:#fff;animation-delay:.33s}
+.i-streaks i:nth-child(3){top:46%;width:55%;animation-delay:.29s}
+.i-streaks i:nth-child(4){top:58%;width:35%;background:#fff;animation-delay:.38s}
+.i-streaks i:nth-child(5){top:70%;width:48%;animation-delay:.31s}
+.i-streaks i:nth-child(6){top:82%;width:30%;background:#fff;animation-delay:.36s}
+.i-text{position:absolute;top:100%;left:50%;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;white-space:nowrap;margin-top:-26px}
+.i-pre{font-size:12px;letter-spacing:6px;color:#a3a3a3;font-weight:700;animation:i-up .5s ease-out 1.5s both}
+.i-title{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:44px;letter-spacing:10px;color:#fff;animation:i-title .55s cubic-bezier(.34,1.56,.64,1) 1.55s both}
+.i-line{width:120px;height:3px;border-radius:2px;background:#3DFB05;transform-origin:center;animation:i-line .55s ease-out 1.75s both}
+.i-tag{color:#cfcfcf;font-size:15px;animation:i-up .55s ease-out 1.85s both}
+@keyframes i-shake{from{transform:translateX(-4px)}to{transform:translateX(4px)}}
+@keyframes i-split-l{0%{transform:translateX(0)}60%{transform:translateX(-46px)}100%{transform:translateX(0)}}
+@keyframes i-split-r{0%{transform:translateX(0)}60%{transform:translateX(46px)}100%{transform:translateX(0)}}
+@keyframes i-pop{0%{transform:scale(1)}25%{transform:scale(1.1)}60%{transform:scale(.97)}100%{transform:scale(1)}}
+@keyframes i-flash{0%{opacity:0}20%{opacity:.35}100%{opacity:0}}
+@keyframes i-streak{0%{transform:translateX(-100%);opacity:0}20%{opacity:.9}100%{transform:translateX(260%);opacity:0}}
+@keyframes i-rise{from{transform:translateY(0) scale(1)}to{transform:translateY(-70px) scale(.82)}}
+@keyframes i-up{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+@keyframes i-title{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:none}}
+@keyframes i-line{from{transform:scaleX(0)}to{transform:scaleX(1)}}
+@keyframes i-out{to{opacity:0;visibility:hidden}}
+@media (max-width:480px){.i-pop{width:220px;height:60px}.i-title{font-size:34px;letter-spacing:8px}}

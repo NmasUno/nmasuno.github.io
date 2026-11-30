@@ -399,5 +399,21 @@ async function route() {
   }
   $main.focus({ preventScroll: true });
 }
+// Intro: se puede saltar tocando o con una tecla; al terminar se saca de la página
+(function intro() {
+  const el = document.getElementById('intro');
+  if (!el || document.documentElement.classList.contains('no-intro')) return el && el.remove();
+  document.body.style.overflow = 'hidden';
+  const end = () => {
+    if (!el.isConnected) return;
+    el.classList.add('gone');
+    document.body.style.overflow = '';
+    setTimeout(() => el.remove(), 320);
+  };
+  el.addEventListener('click', end);
+  el.addEventListener('keydown', (e) => (e.key === 'Enter' || e.key === ' ' || e.key === 'Escape') && end());
+  el.addEventListener('animationend', (e) => e.target === el && e.animationName === 'i-out' && end());
+  el.focus();
+})();
 window.addEventListener('hashchange', route);
 route();
