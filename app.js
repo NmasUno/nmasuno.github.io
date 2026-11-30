@@ -1,4 +1,6 @@
-/* Garage N+1 — web pública de motos en venta + panel del equipo.
+/* Garage N+1 — marketplace de motos.
+   N+1 publica sus motos y particulares venden las suyas con un proceso: datos y fotos →
+   documentación privada → revisión del equipo → contrato firmado → publicada.
    Usa la misma base de datos (Supabase) que la app Beyond Roads. */
 'use strict';
 
@@ -7,15 +9,20 @@ const SUPABASE_KEY = 'sb_publishable_QEJFfsL8ZgMCZ2q_x9Gb-g_ZrNOJZNQ'; // clave 
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const KINDS = { deportiva: 'Deportiva', naked: 'Naked', aventura: 'Aventura', custom: 'Custom', cross: 'Cross / Enduro', scooter: 'Scooter', otra: 'Otra' };
-const STATUS = { venta: 'En venta', reservada: 'Reservada', vendida: 'Vendida', borrador: 'Borrador (no se ve)' };
+const STATUS = {
+  borrador: 'Borrador (no se ve)', revision: 'En revisión', contrato: 'Falta el contrato firmado', venta: 'En venta',
+  reservada: 'Reservada', vendida: 'Vendida', rechazada: 'Con cambios pedidos', retirada: 'Retirada',
+};
+const PUBLIC = ['venta', 'reservada', 'vendida'];
 const HKINDS = { ingreso: 'Ingresó al garage', service: 'Service', aceite: 'Cambio de aceite', cubiertas: 'Cubiertas', rodada: 'Rodada', reparacion: 'Reparación', otro: 'Otro' };
+const DOCS = { cedula_verde: 'Cédula verde', habilitacion: 'Habilitación', titulo: 'Título / factura', contrato_firmado: 'Contrato firmado', comprobante_pago: 'Comprobante de pago', otro: 'Otro documento' };
+const PLANS = { destacado: 'Destacada', fijado: 'Fijada arriba' };
 const INSTAGRAM = 'https://www.instagram.com/_nmasuno';
 const REDES = [
-  { label: 'Instagram', url: INSTAGRAM, glyph: '\uF3F9' },
-  { label: 'YouTube', url: 'https://youtube.com/@nmasun1', glyph: '\uF42C' },
-  { label: 'TikTok', url: 'https://www.tiktok.com/@nmasun0', glyph: '\uF418' },
+  { label: 'Instagram', url: INSTAGRAM, glyph: '' },
+  { label: 'YouTube', url: 'https://youtube.com/@nmasun1', glyph: '' },
+  { label: 'TikTok', url: 'https://www.tiktok.com/@nmasun0', glyph: '' },
 ];
-const ico = (glyph) => h('span', { class: 'ico', 'aria-hidden': 'true' }, glyph);
 
 // ---------- utilidades ----------
 function h(tag, attrs, ...kids) {
@@ -26,19 +33,22 @@ function h(tag, attrs, ...kids) {
     else if (k === 'class') el.className = v;
     else el.setAttribute(k, v === true ? '' : v);
   }
-  for (const c of kids.flat()) if (c != null && c !== false) el.append(c.nodeType ? c : document.createTextNode(String(c)));
+  for (const c of kids.flat(Infinity)) if (c != null && c !== false && c !== '') el.append(c.nodeType ? c : document.createTextNode(String(c)));
   return el;
 }
+const ico = (glyph) => h('span', { class: 'ico', 'aria-hidden': 'true' }, glyph);
 const $main = document.getElementById('main');
 const gs = (n) => (n == null ? null : 'Gs. ' + Number(n).toLocaleString('es-PY'));
 const kmTxt = (n) => (n == null ? null : Number(n).toLocaleString('es-PY') + ' km');
 const fecha = (d) => new Date(d + (d.length === 10 ? 'T12:00:00' : '')).toLocaleDateString('es-PY', { day: 'numeric', month: 'short', year: 'numeric' });
+const hoy = () => new Date().toISOString().slice(0, 10);
+const enDias = (n) => new Date(Date.now() + n * 864e5).toISOString().slice(0, 10);
 function toast(msg) {
   const t = document.getElementById('toast');
   t.textContent = msg;
   t.classList.add('on');
   clearTimeout(toast.t);
-  toast.t = setTimeout(() => t.classList.remove('on'), 2600);
+  toast.t = setTimeout(() => t.classList.remove('on'), 3000);
 }
 const bikeSvg = () => {
   const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -50,39 +60,16 @@ const bikeSvg = () => {
   s.innerHTML = '<circle cx="5" cy="16" r="3.2"/><circle cx="19" cy="16" r="3.2"/><path d="M8.2 16h5.3l3-6h-4l-2 3H7l-2-3"/><path d="M14 6h2.5l2.5 7"/>';
   return s;
 };
-const photoBox = (url, alt, badge) => h('div', { class: 'ph' }, url ? h('img', { src: url, alt, loading: 'lazy' }) : bikeSvg(), badge || null);
-function statusBadge(s) {
-  if (s === 'reservada') return h('span', { class: 'badge res' }, 'Reservada');
-  if (s === 'vendida') return h('span', { class: 'badge sold' }, 'Vendida');
-  if (s === 'borrador') return h('span', { class: 'badge draft' }, 'Borrador');
-  return h('span', { class: 'badge' }, 'Historia N+1');
-}
-const DEF = {
-  aviso: '',
-  hero_titulo: 'Motos con historia.',
-  hero_verde: 'Rutas sin fin.',
-  hero_texto: 'Cada moto del garage N+1 viene con su historia: kilómetros, services y rodadas registradas por la comunidad.',
-  cta_titulo: '¿Te gustó alguna?',
-  cta_texto: 'Escribinos y te contamos todo sobre la moto. Te responde una persona del equipo N+1.',
-  redes_texto: 'Rodadas, videos de las motos y novedades del garage',
-  whatsapp: '',
-};
-let SETTINGS = null;
-/** Textos y datos de la web que los administradores editan desde el panel */
-async function settings() {
-  if (SETTINGS) return SETTINGS;
-  const { data } = await sb.from('garage_settings').select('key,value');
-  SETTINGS = { ...DEF };
-  for (const r of data || []) if (r.value !== '' || r.key === 'aviso' || r.key === 'whatsapp') SETTINGS[r.key] = r.value;
-  return SETTINGS;
-}
-async function whatsapp() {
-  return ((await settings()).whatsapp || '').replace(/\D/g, '');
-}
-function contactBtn(num, bike, cls = 'btn') {
-  if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico('\uF3F9'), 'Consultar por Instagram');
-  const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''} del garage N+1` : 'Hola, quiero consultar por las motos del garage N+1';
-  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, ico('\uF425'), 'Consultar por WhatsApp');
+const photoBox = (url, alt, ...badges) => h('div', { class: 'ph' }, url ? h('img', { src: url, alt, loading: 'lazy' }) : bikeSvg(), h('div', { class: 'badges' }, badges));
+function badgesFor(b) {
+  const out = [];
+  if (b.status === 'vendida') out.push(h('span', { class: 'badge sold' }, 'Vendida'));
+  else if (b.status === 'reservada') out.push(h('span', { class: 'badge res' }, 'Reservada'));
+  else if (!PUBLIC.includes(b.status)) out.push(h('span', { class: 'badge draft' }, STATUS[b.status]));
+  if (b.status !== 'vendida' && b.featured === 'fijado') out.push(h('span', { class: 'badge pin' }, '★ Top'));
+  else if (b.status !== 'vendida' && b.featured === 'destacado') out.push(h('span', { class: 'badge pin' }, '★ Destacada'));
+  out.push(h('span', { class: 'badge' }, b.owner_type === 'particular' ? 'Verificada N+1' : 'Garage N+1'));
+  return out;
 }
 /** Busca un video de YouTube en el texto (youtu.be, watch?v=, shorts, live) */
 function youtubeId(text) {
@@ -103,9 +90,46 @@ function linkify(text) {
   return out;
 }
 const setTitle = (t) => (document.title = t ? `${t} · Garage N+1` : 'Garage N+1 · Motos con historia');
+const busy = (btn, on) => (on ? btn.setAttribute('aria-busy', 'true') : btn.removeAttribute('aria-busy'));
+
+// ---------- ajustes que editan los administradores ----------
+const DEF = {
+  aviso: '',
+  hero_titulo: 'Motos con historia.',
+  hero_verde: 'Rutas sin fin.',
+  hero_texto: 'Comprá y vendé motos con la confianza de N+1: cada publicación tiene su historia y su documentación verificada por el equipo.',
+  cta_titulo: '¿Te gustó alguna?',
+  cta_texto: 'Escribinos y te contamos todo sobre la moto. Te responde una persona del equipo N+1.',
+  redes_texto: 'Rodadas, videos de las motos y novedades del garage',
+  whatsapp: '',
+  comision_pct: '',
+  precio_destacado: '',
+  precio_fijado: '',
+  dias_destacado: '30',
+  datos_transferencia: '',
+  contrato_clausulas: '',
+  contrato_aprobado: 'no',
+};
+let SETTINGS = null;
+async function settings() {
+  if (SETTINGS) return SETTINGS;
+  const { data } = await sb.from('garage_settings').select('key,value');
+  SETTINGS = { ...DEF };
+  for (const r of data || []) if (r.value !== '' || ['aviso', 'whatsapp', 'comision_pct', 'precio_destacado', 'precio_fijado', 'datos_transferencia', 'contrato_clausulas'].includes(r.key)) SETTINGS[r.key] = r.value;
+  return SETTINGS;
+}
+async function whatsapp() {
+  return ((await settings()).whatsapp || '').replace(/\D/g, '');
+}
+function contactBtn(num, bike, cls = 'btn') {
+  if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por Instagram');
+  const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''} del garage N+1 (${location.origin}${location.pathname}#/moto/${bike.id})` : 'Hola, quiero consultar por las motos del garage N+1';
+  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por WhatsApp');
+}
 
 // ---------- cuenta (cualquiera con cuenta de la app puede entrar) ----------
 const ACC = { session: null, role: 'anon', name: '', favs: new Set() };
+const isTeam = () => ACC.role === 'admin' || ACC.role === 'equipo';
 async function loadAccount() {
   const { data: { session } } = await sb.auth.getSession();
   ACC.session = session;
@@ -119,7 +143,8 @@ async function loadAccount() {
       sb.from('garage_favorites').select('garage_bike_id'),
     ]);
     ACC.role = role || 'visitante';
-    ACC.name = (prof?.name || session.user.email || '').split(' ')[0];
+    ACC.fullName = prof?.name || session.user.email || '';
+    ACC.name = ACC.fullName.split(' ')[0];
     for (const f of favs || []) ACC.favs.add(f.garage_bike_id);
   }
   renderAccount();
@@ -127,13 +152,19 @@ async function loadAccount() {
 function renderAccount() {
   const slot = document.getElementById('acct');
   if (!slot) return;
-  if (!ACC.session) return slot.replaceChildren(h('a', { class: 'btn small', href: '#/entrar' }, 'Entrar'));
-  const team = ACC.role === 'admin' || ACC.role === 'equipo';
+  if (!ACC.session) return slot.replaceChildren(h('a', { class: 'acct-link', href: '#/vender' }, 'Vender mi moto'), h('a', { class: 'btn small', href: '#/entrar' }, 'Entrar'));
   slot.replaceChildren(
+    h('a', { href: '#/vender', class: 'acct-link' }, 'Vender mi moto'),
+    h('a', { href: '#/mis-motos', class: 'acct-link' }, 'Mis motos'),
     h('a', { href: '#/favoritas', class: 'acct-link' }, h('span', { class: 'heart', 'aria-hidden': 'true' }, '♥'), ' Favoritas', ACC.favs.size ? ` (${ACC.favs.size})` : ''),
-    team ? h('a', { href: '#/equipo', class: 'acct-link' }, ACC.role === 'admin' ? 'Panel admin' : 'Panel') : null,
+    isTeam() ? h('a', { href: '#/equipo', class: 'acct-link strong' }, ACC.role === 'admin' ? 'Panel admin' : 'Panel') : null,
     h('span', { class: 'acct-name' }, `Hola, ${ACC.name}`),
     h('button', { class: 'btn small ghost', onclick: logout }, 'Salir'));
+}
+async function logout() {
+  await sb.auth.signOut();
+  await loadAccount();
+  location.hash = '#/';
 }
 async function toggleFav(b, btn) {
   if (!ACC.session) {
@@ -151,29 +182,56 @@ async function toggleFav(b, btn) {
   toast(on ? 'Quitada de tus favoritas' : 'Guardada en tus favoritas');
   renderAccount();
 }
-const favBtn = (b) => {
-  const btn = h('button', { class: 'fav', type: 'button', 'aria-pressed': String(ACC.favs.has(b.id)), 'aria-label': `Guardar ${b.brand} ${b.model} en favoritas`, onclick: () => toggleFav(b, btn) }, '♥');
+const favBtn = (b, extra = '') => {
+  const btn = h('button', { class: 'fav ' + extra, type: 'button', 'aria-pressed': String(ACC.favs.has(b.id)), 'aria-label': `Guardar ${b.brand} ${b.model} en favoritas`, onclick: () => toggleFav(b, btn) }, '♥');
   return btn;
 };
+function loginForm(next = location.hash || '#/', why = '') {
+  setTitle('Entrar');
+  const err = h('p', { class: 'err', role: 'alert' });
+  const email = h('input', { type: 'email', required: true, autocomplete: 'email', id: 'l-email' });
+  const pass = h('input', { type: 'password', required: true, autocomplete: 'current-password', id: 'l-pass' });
+  const btn = h('button', { class: 'btn', type: 'submit' }, 'Entrar');
+  const form = h('form', { class: 'box form', style: 'max-width:460px', onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    busy(btn, true);
+    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+    busy(btn, false);
+    if (error) return (err.textContent = error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar. Probá de nuevo.');
+    await loadAccount();
+    toast(`¡Hola, ${ACC.name}!`);
+    if (location.hash === next) route(); else location.hash = next;
+  } },
+    h('h2', { class: 'full' }, 'Entrar con tu cuenta N+1'),
+    h('p', { class: 'muted full', style: 'margin:0' }, why || 'Usá el mismo correo y contraseña de la app N+1. ¿No tenés cuenta? Bajate la app y registrate.'),
+    h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
+    h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
+    err, h('div', { class: 'full' }, btn));
+  $main.replaceChildren(h('div', { class: 'wrap panel' }, form));
+}
 
 // ---------- inicio ----------
 let filtro = 'todas';
+const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
+const LIST_FIELDS = 'id,brand,model,year,km,price_gs,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,created_at';
 async function viewHome(scrollTo) {
   setTitle();
   const [{ data: bikes, error }, num, S] = await Promise.all([
-    sb.from('garage_bikes').select('id,brand,model,year,km,price_gs,kind,photos,status').neq('status', 'borrador').order('created_at', { ascending: false }),
+    sb.from('garage_bikes').select(LIST_FIELDS).in('status', PUBLIC).order('created_at', { ascending: false }),
     whatsapp(),
     settings(),
   ]);
-  const enVenta = (bikes || []).filter((b) => b.status !== 'vendida');
-  const vendidas = (bikes || []).filter((b) => b.status === 'vendida').slice(0, 8);
+  const all = bikes || [];
+  const enVenta = all.filter((b) => b.status !== 'vendida').sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
+  const vendidas = all.filter((b) => b.status === 'vendida').slice(0, 8);
   const kinds = ['todas', ...new Set(enVenta.map((b) => b.kind))];
   const grid = h('div', { class: 'grid' });
   const pintar = () => {
     grid.replaceChildren();
     const lista = enVenta.filter((b) => filtro === 'todas' || b.kind === filtro);
     if (error) grid.append(h('div', { class: 'empty' }, h('h3', {}, 'No pudimos cargar las motos'), 'Revisá tu conexión y recargá la página.'));
-    else if (!lista.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, nuevas motos'), 'El equipo de N+1 está preparando el garage. Seguinos en Instagram para enterarte primero.'));
+    else if (!lista.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, nuevas motos'), 'El equipo de N+1 está preparando el garage. ¿Querés vender la tuya? ', h('a', { href: '#/vender' }, 'Publicala con N+1'), '.'));
     for (const b of lista) grid.append(card(b));
   };
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo' },
@@ -185,16 +243,22 @@ async function viewHome(scrollTo) {
       h('span', { class: 'tag' }, 'COMUNIDAD N+1 · PARAGUAY'),
       h('h1', {}, S.hero_titulo + ' ', h('em', {}, S.hero_verde)),
       h('p', {}, S.hero_texto),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/#motos' }, 'Ver motos en venta'), contactBtn(num, null, 'btn ghost')))),
+      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/#motos' }, 'Ver motos en venta'), h('a', { class: 'btn ghost', href: '#/vender' }, 'Vender mi moto')))),
     h('section', { class: 'sec', id: 'motos' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'EN VENTA AHORA'), h('h2', {}, 'El garage')), chips),
       grid)),
     vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'CONFIANZA'), h('h2', {}, 'Ya encontraron dueño'))),
-      h('div', { class: 'sold-grid' }, vendidas.map((b) => h('div', { class: 'ph' }, b.photos[0] ? h('img', { src: b.photos[0], alt: `${b.brand} ${b.model} vendida`, loading: 'lazy' }) : bikeSvg(), h('b', {}, `${b.brand} ${b.model} · Vendida`)))))) : h('span', { id: 'vendidas' }),
-    h('section', { class: 'sec' }, h('div', { class: 'wrap' }, h('div', { class: 'redes' },
-      h('div', { class: 'redes-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'Seguinos en redes'), h('span', {}, S.redes_texto))),
-      h('div', { class: 'redes-grid' }, REDES.map((r) => h('a', { href: r.url, target: '_blank', rel: 'noopener', 'aria-label': `${r.label} de N+1` }, ico(r.glyph), r.label)))))),
+      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'GRACIAS POR CONFIAR EN N+1'), h('h2', {}, 'Ya encontraron dueño'))),
+      h('div', { class: 'sold-grid' }, vendidas.map(soldCard)))) : h('span', { id: 'vendidas' }),
+    h('section', { class: 'sec' }, h('div', { class: 'wrap two' },
+      h('div', { class: 'sellbox' },
+        h('span', { class: 'kicker' }, 'VENDÉ CON N+1'),
+        h('h2', {}, '¿Tenés una moto para vender?'),
+        h('p', {}, 'Publicala en el garage N+1: verificamos la documentación, la mostramos a toda la comunidad y te ayudamos a cerrar la venta.'),
+        h('a', { class: 'btn', href: '#/vender' }, 'Quiero vender mi moto')),
+      h('div', { class: 'redes' },
+        h('div', { class: 'redes-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'Seguinos en redes'), h('span', {}, S.redes_texto))),
+        h('div', { class: 'redes-grid' }, REDES.map((r) => h('a', { href: r.url, target: '_blank', rel: 'noopener', 'aria-label': `${r.label} de N+1` }, ico(r.glyph), r.label)))))),
     h('section', { class: 'cta', id: 'contacto' }, h('div', { class: 'wrap' },
       h('div', {}, h('h2', {}, S.cta_titulo), h('p', {}, S.cta_texto)),
       contactBtn(num, null, 'btn dark'))),
@@ -203,23 +267,32 @@ async function viewHome(scrollTo) {
   else window.scrollTo(0, 0);
 }
 function card(b) {
-  return h('div', { class: 'cardwrap' }, cardLink(b), favBtn(b));
+  return h('div', { class: 'cardwrap' + (b.featured !== 'ninguno' && b.status !== 'vendida' ? ' featured' : '') },
+    h('a', { class: 'card', href: `#/moto/${b.id}`, 'aria-label': `${b.brand} ${b.model}, ver detalles y precio` },
+      photoBox(b.photos[0], `${b.brand} ${b.model}`, badgesFor(b)),
+      h('div', { class: 'cbody' },
+        h('div', { class: 'ctitle' }, h('h3', {}, `${b.brand} ${b.model}`), b.year ? h('span', { class: 'muted' }, b.year) : null),
+        h('div', { class: 'pills' }, b.km != null ? h('span', {}, kmTxt(b.km)) : null, h('span', {}, KINDS[b.kind] || 'Moto')),
+        h('div', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : gs(b.price_gs) || 'Consultar precio'))),
+    favBtn(b));
 }
-function cardLink(b) {
-  return h('a', { class: 'card', href: `#/moto/${b.id}`, 'aria-label': `${b.brand} ${b.model}, ver historia y precio` },
-    photoBox(b.photos[0], `${b.brand} ${b.model}`, statusBadge(b.status)),
-    h('div', { class: 'cbody' },
-      h('div', { class: 'ctitle' }, h('h3', {}, `${b.brand} ${b.model}`), b.year ? h('span', { class: 'muted' }, b.year) : null),
-      h('div', { class: 'pills' }, b.km != null ? h('span', {}, kmTxt(b.km)) : null, h('span', {}, KINDS[b.kind] || 'Moto')),
-      h('div', { class: 'price' }, gs(b.price_gs) || 'Consultar precio')));
+function thanks(b) {
+  if (b.buyer_consent && b.buyer_name) return `¡Gracias ${b.buyer_name} por confiar en N+1!`;
+  return '¡Gracias al nuevo dueño por confiar en N+1!';
+}
+function soldCard(b) {
+  return h('a', { class: 'sold', href: `#/moto/${b.id}` },
+    h('div', { class: 'ph' }, b.photos[0] ? h('img', { src: b.photos[0], alt: `${b.brand} ${b.model} vendida`, loading: 'lazy' }) : bikeSvg(), h('span', { class: 'stamp' }, 'VENDIDA')),
+    h('div', { class: 'sold-body' }, h('b', {}, `${b.brand} ${b.model}`), h('span', {}, thanks(b))));
 }
 
-// ---------- detalle ----------
+// ---------- ficha de la moto ----------
 async function viewBike(id) {
-  const [{ data: b }, { data: hist }, { data: stats }, num] = await Promise.all([
+  const [{ data: b }, { data: hist }, { data: stats }, { data: docs }, num] = await Promise.all([
     sb.from('garage_bikes').select('*').eq('id', id).maybeSingle(),
     sb.from('garage_history').select('*').eq('garage_bike_id', id).order('happened_on', { ascending: false }),
     sb.rpc('garage_app_stats', { p_garage_bike: id }),
+    sb.rpc('garage_public_docs', { p_bike: id }),
     whatsapp(),
   ]);
   if (!b) {
@@ -228,16 +301,21 @@ async function viewBike(id) {
     return;
   }
   setTitle(`${b.brand} ${b.model}`);
-  const main = photoBox(b.photos[0], `${b.brand} ${b.model}`, statusBadge(b.status));
+  const main = photoBox(b.photos[0], `${b.brand} ${b.model}`, badgesFor(b));
   const thumbs = h('div', { class: 'thumbs' });
   b.photos.forEach((u, i) => thumbs.append(h('button', { 'aria-label': `Ver foto ${i + 1}`, 'aria-current': String(i === 0), onclick: (e) => {
     main.querySelector('img').src = u;
     thumbs.querySelectorAll('button').forEach((x) => x.setAttribute('aria-current', String(x === e.currentTarget)));
   } }, h('img', { src: u, alt: '', loading: 'lazy' }))));
   const st = Array.isArray(stats) ? stats[0] : stats;
+  const verified = (docs || []).map((d) => (typeof d === 'string' ? d : d.garage_public_docs || Object.values(d)[0]));
   const services = (hist || []).filter((x) => ['service', 'aceite', 'cubiertas', 'reparacion'].includes(x.kind)).length;
+  const acc = (b.accessories || '').split('\n').map((x) => x.trim()).filter(Boolean);
+  const notPublic = !PUBLIC.includes(b.status);
   $main.replaceChildren(h('div', { class: 'wrap' },
     h('a', { class: 'back', href: '#/' }, '← Volver al garage'),
+    notPublic ? h('div', { class: 'note' }, `Vista previa: esta moto todavía no se ve en la web (${STATUS[b.status]}).`) : null,
+    b.status === 'vendida' ? h('div', { class: 'thanks' }, h('b', {}, 'VENDIDA'), h('span', {}, thanks(b)), b.sold_message ? h('small', {}, b.sold_message) : null) : null,
     h('div', { class: 'detail' },
       h('div', { class: 'gal' }, main, b.photos.length > 1 ? thumbs : null),
       h('div', { class: 'info' },
@@ -248,196 +326,143 @@ async function viewBike(id) {
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
           h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')),
           st && Number(st.rides) > 0 ? h('div', { class: 'stat' }, h('b', {}, String(st.rides)), h('span', {}, 'rodadas con N+1')) : null),
+        verified.length ? h('div', { class: 'checks', 'aria-label': 'Documentación verificada por N+1' },
+          h('b', {}, 'Documentación verificada por N+1'),
+          h('ul', {}, verified.filter((k) => k !== 'contrato_firmado').map((k) => h('li', {}, '✓ ' + DOCS[k])), verified.includes('contrato_firmado') ? h('li', {}, '✓ Publicación con contrato firmado') : null)) : null,
         b.description ? h('p', { class: 'desc' }, linkify(b.description)) : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? contactBtn(num, b) : null,
-          (() => { const f = favBtn(b); f.classList.add('inline'); return f; })(),
-          youtubeLink(b.description) ? h('a', { class: 'btn ghost', href: youtubeLink(b.description), target: '_blank', rel: 'noopener' }, ico('\uF42C'), 'Ver en YouTube') : null))),
+          youtubeLink(b.description) ? h('a', { class: 'btn ghost', href: youtubeLink(b.description), target: '_blank', rel: 'noopener' }, ico(''), 'Ver en YouTube') : null,
+          favBtn(b, 'inline')))),
     youtubeId(b.description) ? h('div', { class: 'video' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${youtubeId(b.description)}?rel=0`, title: `Video de la ${b.brand} ${b.model}`, loading: 'lazy', allow: 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' })) : null,
+    acc.length ? h('section', { class: 'hist' }, h('h2', {}, 'Accesorios incluidos'), h('ul', { class: 'acc' }, acc.map((a) => h('li', {}, a)))) : null,
     h('section', { class: 'hist', 'aria-labelledby': 'h-hist' },
       h('h2', { id: 'h-hist' }, 'La historia de la moto'),
       hist && hist.length ? h('ol', { class: 'tl' }, hist.map((x, i) => h('li', {},
         h('span', { class: 'dot' + (i === 0 ? ' full' : '') }),
         h('div', {}, h('b', {}, x.title), h('small', {}, [fecha(x.happened_on), x.km != null ? kmTxt(x.km) : null, x.note || null].filter(Boolean).join(' · '))))))
-        : h('p', { class: 'muted' }, 'El equipo todavía no cargó la historia de esta moto.'))));
+        : h('p', { class: 'muted' }, 'Todavía no hay registros en la historia de esta moto.'))));
   window.scrollTo(0, 0);
 }
 
-// ---------- panel del equipo ----------
-let ME = null;
-async function viewTeam() {
-  setTitle('Equipo');
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return loginForm();
-  ME = session.user;
-  const { data: team } = await sb.rpc('garage_team_list');
-  const mine = (team || []).find((t) => t.user_id === ME.id);
-  if (!mine) {
-    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box' },
-      h('h2', {}, 'Este panel es solo para el equipo del garage'),
-      h('p', { class: 'muted' }, `Entraste como ${ME.email}. Podés guardar motos en tus favoritas. Si sos del equipo, pedile a un administrador que te sume con este correo.`),
-      h('div', { class: 'row' }, h('a', { class: 'btn small', href: '#/' }, 'Ver motos'), h('a', { class: 'btn small ghost', href: '#/favoritas' }, 'Mis favoritas')))));
-    return;
-  }
-  const { data: bikes } = await sb.from('garage_bikes').select('id,brand,model,year,price_gs,status,photos,updated_at').order('updated_at', { ascending: false });
-  const isAdmin = mine.is_admin;
-  const sections = [
-    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h2', { style: 'font-size:34px' }, `Hola, ${mine.name || ME.email}`)),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto'), h('button', { class: 'btn ghost small', onclick: logout }, 'Cerrar sesión'))),
-    isAdmin ? h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-motos', 'Motos'], ['p-textos', 'Textos de la web'], ['p-equipo', 'Equipo']].map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))) : null,
-    h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos del garage (${(bikes || []).length})`),
-      bikes && bikes.length ? h('div', { class: 'list' }, bikes.map((b) => {
-        const st = h('select', { 'aria-label': `Estado de ${b.brand} ${b.model}`, class: 'mini', onchange: async () => {
-          const { error } = await sb.from('garage_bikes').update({ status: st.value }).eq('id', b.id);
-          toast(error ? 'No se pudo cambiar el estado' : `${b.brand} ${b.model}: ${STATUS[st.value]}`);
-        } }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: b.status === k }, v)));
-        return h('div', { class: 'item wrapit' },
-          h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
-          h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`), h('span', { class: 'muted' }, gs(b.price_gs) || 'sin precio')),
-          st,
-          h('a', { class: 'btn small ghost', href: `#/equipo/moto/${b.id}` }, 'Editar'),
-          b.status !== 'borrador' ? h('a', { class: 'btn small ghost', href: `#/moto/${b.id}`, target: '_blank' }, 'Ver') : null,
-          isAdmin ? h('button', { class: 'btn small danger', onclick: () => deleteBike(b) }, 'Borrar') : null);
-      }))
-        : h('p', { class: 'muted' }, 'Todavía no hay motos. Tocá "Cargar moto" para publicar la primera.')),
-  ];
-  if (isAdmin) sections.push(await textsBox(), teamBox(team));
-  else sections.push(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos de la web, pedíselo a un administrador.'));
-  $main.replaceChildren(h('div', { class: 'wrap panel' }, sections));
-}
-/** Borra la moto, su historia y sus fotos (solo administradores) */
-async function deleteBike(b) {
-  if (!confirm(`¿Borrar para siempre la ${b.brand} ${b.model}?\n\nSe borran también sus fotos y su historia. No se puede deshacer.\nSi solo querés ocultarla, cambiá el estado a "Borrador".`)) return;
-  const paths = (b.photos || []).map((u) => u.split('/object/public/garage/')[1]).filter(Boolean).map(decodeURIComponent);
-  const { error } = await sb.from('garage_bikes').delete().eq('id', b.id);
-  if (error) return toast('No se pudo borrar');
-  if (paths.length) await sb.storage.from('garage').remove(paths);
-  toast('Moto borrada');
-  if (location.hash.startsWith('#/equipo/moto/')) location.hash = '#/equipo';
-  else viewTeam();
-}
-function loginForm(next = '#/equipo') {
-  const err = h('p', { class: 'err', role: 'alert' });
-  const email = h('input', { type: 'email', required: true, autocomplete: 'email', id: 'l-email' });
-  const pass = h('input', { type: 'password', required: true, autocomplete: 'current-password', id: 'l-pass' });
-  const btn = h('button', { class: 'btn', type: 'submit' }, 'Entrar');
-  const form = h('form', { class: 'box form', style: 'max-width:440px', onsubmit: async (e) => {
-    e.preventDefault();
-    err.textContent = '';
-    btn.setAttribute('aria-busy', 'true');
-    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
-    btn.removeAttribute('aria-busy');
-    if (error) return (err.textContent = error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar. Probá de nuevo.');
-    await loadAccount();
-    toast(`¡Hola, ${ACC.name}!`);
-    if (location.hash === next) route(); else location.hash = next;
-  } },
-    h('h2', { class: 'full' }, 'Entrar con tu cuenta N+1'),
-    h('p', { class: 'muted full', style: 'margin:0' }, 'Usá el mismo correo y contraseña de la app N+1. ¿No tenés cuenta? Bajate la app y registrate.'),
-    h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
-    h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
-    err, h('div', { class: 'full' }, btn));
-  $main.replaceChildren(h('div', { class: 'wrap panel' }, form));
-}
-async function logout() {
-  await sb.auth.signOut();
-  await loadAccount();
-  location.hash = '#/';
-}
-async function textsBox() {
-  SETTINGS = null;
+// ---------- vender mi moto ----------
+async function viewSell() {
+  setTitle('Vender mi moto');
   const S = await settings();
-  const fields = [
-    ['aviso', 'Aviso arriba de todo (vacío = no se muestra)', 'text', 'Ej.: Este sábado rodada abierta desde el garage'],
-    ['hero_titulo', 'Título principal', 'text'],
-    ['hero_verde', 'Título en verde', 'text'],
-    ['hero_texto', 'Texto de la portada', 'area'],
-    ['cta_titulo', 'Título del contacto', 'text'],
-    ['cta_texto', 'Texto del contacto', 'area'],
-    ['redes_texto', 'Texto de la sección de redes', 'text'],
-    ['whatsapp', 'WhatsApp de contacto (con 595, sin el 0)', 'tel', '595981123456'],
+  const pct = S.comision_pct ? `${S.comision_pct}%` : 'un porcentaje';
+  const steps = [
+    ['Cargá tu moto', 'Datos, precio, accesorios, fotos y, si tenés, el link del video en YouTube.'],
+    ['Subí la documentación', 'Cédula verde, habilitación y título o factura. Es privada: solo la ve el equipo de N+1.'],
+    ['Revisión del equipo', 'Verificamos los datos y los papeles. Si falta algo, te avisamos en tu panel.'],
+    ['Firmá el contrato', 'Lo descargás, lo imprimís, lo firmás y lo subís escaneado o en foto.'],
+    ['¡Publicada!', `Tu moto aparece en el garage. Si se vende por N+1, N+1 cobra ${pct} del precio de venta.`],
   ];
-  const inputs = {};
-  const form = h('form', { class: 'box form', id: 'p-textos', onsubmit: async (e) => {
-    e.preventDefault();
-    const rows = fields.map(([k]) => ({ key: k, value: inputs[k].value.trim() }));
-    const wa = rows.find((r) => r.key === 'whatsapp');
-    wa.value = wa.value.replace(/\D/g, '');
-    if (wa.value && (wa.value.length < 10 || !wa.value.startsWith('595'))) return toast('El WhatsApp va con el código de país: 595 y el número sin el 0');
-    for (const r of rows) if (!r.value && r.key !== 'aviso' && r.key !== 'whatsapp') r.value = DEF[r.key];
-    const { error } = await sb.from('garage_settings').upsert(rows);
-    if (error) return toast('No se pudo guardar');
-    SETTINGS = null;
-    toast('Textos guardados: ya se ven en la web');
-    viewTeam();
-  } },
-    h('h2', { class: 'full' }, 'Textos de la web'),
-    h('p', { class: 'muted full', style: 'margin:0' }, 'Lo que cambies acá se ve al instante en la web. Si dejás un campo vacío vuelve al texto original.'),
-    fields.map(([k, label, type, ph]) => {
-      const el = type === 'area' ? h('textarea', { id: 's-' + k, maxlength: 600 }) : h('input', { id: 's-' + k, maxlength: type === 'tel' ? 20 : 120, inputmode: type === 'tel' ? 'tel' : null, placeholder: ph || '' });
-      el.value = S[k] || '';
-      inputs[k] = el;
-      return h('label', { class: type === 'area' || k === 'aviso' ? 'full' : '', for: 's-' + k }, label, el);
-    }),
-    h('div', { class: 'full row' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar textos'), h('a', { class: 'btn ghost', href: '#/', target: '_blank' }, 'Ver la web')));
-  return form;
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', {}, h('span', { class: 'kicker' }, 'VENDÉ CON N+1'), h('h1', { class: 'page-title' }, 'Vendé tu moto con la confianza de N+1')),
+    h('ol', { class: 'steps' }, steps.map(([t, d], i) => h('li', {}, h('span', { class: 'num' }, String(i + 1)), h('div', {}, h('b', {}, t), h('p', {}, d))))),
+    h('div', { class: 'box' },
+      h('h2', {}, 'Destacá tu moto (opcional)'),
+      h('p', { class: 'muted' }, 'Cuando ya está publicada, podés pagar para que se vea primero:'),
+      h('ul', { class: 'acc' },
+        h('li', {}, h('b', {}, 'Destacada: '), `se muestra antes que las demás con el sello ★${S.precio_destacado ? ' · ' + gs(S.precio_destacado.replace(/\D/g, '')) : ''}`),
+        h('li', {}, h('b', {}, 'Fijada arriba: '), `queda primera en el garage${S.precio_fijado ? ' · ' + gs(S.precio_fijado.replace(/\D/g, '')) : ''}`)),
+      h('p', { class: 'muted', style: 'margin:0' }, `Duran ${S.dias_destacado || 30} días. Se paga por transferencia y el equipo lo activa.`)),
+    h('div', { class: 'row' },
+      ACC.session ? h('a', { class: 'btn', href: '#/mis-motos/nueva' }, 'Empezar: cargar mi moto') : h('a', { class: 'btn', href: '#/entrar-vender' }, 'Entrar con mi cuenta para empezar'),
+      ACC.session ? h('a', { class: 'btn ghost', href: '#/mis-motos' }, 'Ver mis motos') : null)));
+  window.scrollTo(0, 0);
 }
-function teamBox(team) {
-  const email = h('input', { type: 'email', id: 't-email', placeholder: 'correo@ejemplo.com' });
-  const asAdmin = h('input', { type: 'checkbox', id: 't-admin', style: 'min-height:auto;width:20px;height:20px' });
-  return h('div', { class: 'box', id: 'p-equipo' }, h('h2', {}, 'Equipo'),
-    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Todos cargan y editan motos. Los administradores además borran motos, cambian los textos de la web y manejan el equipo.'),
-    h('div', { class: 'list' }, (team || []).map((t) => h('div', { class: 'item wrapit' },
-      h('div', { class: 'grow' }, h('b', {}, t.name || t.email), h('span', { class: 'muted' }, `${t.email}${t.is_admin ? ' · administrador' : ' · equipo'}`)),
-      t.user_id !== ME.id ? h('button', { class: 'btn small ghost', onclick: async () => {
-        if (!confirm(t.is_admin ? `¿Quitarle el permiso de administrador a ${t.name || t.email}?` : `¿Hacer administrador a ${t.name || t.email}? Va a poder borrar motos y cambiar la web.`)) return;
-        const { error } = await sb.rpc('garage_team_set_admin', { p_user: t.user_id, p_admin: !t.is_admin });
-        if (error) toast('No se pudo cambiar'); else viewTeam();
-      } }, t.is_admin ? 'Quitar admin' : 'Hacer admin') : null,
-      t.user_id !== ME.id ? h('button', { class: 'btn small danger', onclick: async () => {
-        if (!confirm(`¿Quitar a ${t.name || t.email} del equipo?`)) return;
-        const { error } = await sb.rpc('garage_team_remove', { p_user: t.user_id });
-        if (error) toast('No se pudo quitar'); else viewTeam();
-      } }, 'Quitar') : null))),
-    h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
-      e.preventDefault();
-      const { data, error } = await sb.rpc('garage_team_add', { p_email: email.value, p_admin: asAdmin.checked });
-      if (error) return toast('No se pudo sumar');
-      if (data === 'no_account') return toast('Ese correo no tiene cuenta en la app N+1. Que se registre primero.');
-      toast('Sumado al equipo');
-      viewTeam();
-    } }, h('label', { for: 't-email' }, 'Sumar por el correo de su cuenta en la app', email),
-      h('label', { for: 't-admin', class: 'check' }, asAdmin, 'Sumar como administrador'),
-      h('div', { class: 'full' }, h('button', { class: 'btn small', type: 'submit' }, 'Sumar al equipo'))));
+const SELLER_STEPS = [
+  ['Datos y fotos', (b) => true],
+  ['Documentación', (b, docs) => docs.some((d) => d.kind === 'cedula_verde') && docs.some((d) => d.kind === 'habilitacion')],
+  ['Revisión', (b) => ['contrato', 'venta', 'reservada', 'vendida'].includes(b.status)],
+  ['Contrato firmado', (b, docs) => docs.some((d) => d.kind === 'contrato_firmado')],
+  ['Publicada', (b) => PUBLIC.includes(b.status)],
+];
+function nextStepText(b, docs) {
+  const has = (k) => docs.some((d) => d.kind === k);
+  if (b.status === 'rechazada') return `El equipo pidió cambios: ${b.review_note || 'revisá los datos'}. Corregí y tocá "Volver a enviar".`;
+  if (b.status === 'retirada') return 'La retiraste. Si querés volver a publicarla, tocá "Volver a enviar".';
+  if (b.status === 'revision') return !has('cedula_verde') || !has('habilitacion') ? 'Subí la cédula verde y la habilitación para que el equipo pueda revisarla.' : 'El equipo está revisando tu moto. Te avisamos acá.';
+  if (b.status === 'contrato') return has('contrato_firmado') ? 'Recibimos el contrato firmado. El equipo lo revisa y publica tu moto.' : 'Aprobada. Descargá el contrato, imprimilo, firmalo y subilo escaneado o en foto.';
+  if (b.status === 'vendida') return '¡Vendida! Gracias por confiar en N+1.';
+  if (b.promo_requested) return `Pediste que sea ${PLANS[b.promo_requested].toLowerCase()}: cuando el equipo confirme tu pago, se activa.`;
+  return 'Tu moto está publicada en el garage.';
+}
+async function viewMyBikes() {
+  setTitle('Mis motos');
+  if (!ACC.session) return loginForm('#/mis-motos', 'Entrá con tu cuenta de la app para ver tus motos.');
+  const { data: bikes } = await sb.from('garage_bikes').select('*').eq('seller_id', ACC.session.user.id).order('created_at', { ascending: false });
+  const ids = (bikes || []).map((b) => b.id);
+  const { data: docs } = ids.length ? await sb.from('garage_docs').select('garage_bike_id,kind,verified').in('garage_bike_id', ids) : { data: [] };
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'TU CUENTA'), h('h1', { class: 'page-title' }, 'Mis motos en venta')), h('a', { class: 'btn', href: '#/mis-motos/nueva' }, '+ Cargar una moto')),
+    bikes && bikes.length ? bikes.map((b) => {
+      const d = (docs || []).filter((x) => x.garage_bike_id === b.id);
+      return h('div', { class: 'box sellcard' },
+        h('div', { class: 'item' },
+          h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
+          h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`), h('span', { class: 'muted' }, `${STATUS[b.status]} · ${gs(b.price_gs) || 'sin precio'}${b.featured !== 'ninguno' ? ' · ★ ' + PLANS[b.featured] + (b.featured_until ? ' hasta ' + fecha(b.featured_until) : '') : ''}`))),
+        h('ol', { class: 'stepper' }, SELLER_STEPS.map(([t, ok]) => h('li', { class: ok(b, d) ? 'done' : '' }, t))),
+        h('p', { class: 'next' }, nextStepText(b, d)),
+        h('div', { class: 'row' },
+          b.status !== 'vendida' ? h('a', { class: 'btn small', href: `#/mis-motos/${b.id}` }, 'Editar y documentos') : null,
+          ['contrato', 'venta', 'reservada', 'vendida'].includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/contrato/${b.id}` }, 'Ver contrato') : null,
+          PUBLIC.includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver publicación') : h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Vista previa'),
+          ['venta', 'reservada'].includes(b.status) && b.featured === 'ninguno' ? h('a', { class: 'btn small ghost', href: `#/mis-motos/${b.id}#destacar` }, '★ Destacar') : null,
+          ['rechazada', 'retirada'].includes(b.status) ? h('button', { class: 'btn small', onclick: async () => {
+            const { error } = await sb.from('garage_bikes').update({ status: 'revision' }).eq('id', b.id);
+            toast(error ? 'No se pudo enviar' : 'Enviada a revisión'); viewMyBikes();
+          } }, 'Volver a enviar') : null,
+          !['vendida', 'retirada'].includes(b.status) ? h('button', { class: 'btn small danger', onclick: async () => {
+            if (!confirm('¿Retirar tu moto? Deja de verse en la web. Después podés volver a enviarla.')) return;
+            const { error } = await sb.from('garage_bikes').update({ status: 'retirada' }).eq('id', b.id);
+            toast(error ? 'No se pudo retirar' : 'Moto retirada'); viewMyBikes();
+          } }, 'Retirar') : null));
+    }) : h('div', { class: 'empty' }, h('h3', {}, 'Todavía no cargaste motos'), 'Tocá "Cargar una moto" para empezar el proceso.')));
+  window.scrollTo(0, 0);
 }
 
-// ---------- cargar / editar moto ----------
-async function viewEditor(id) {
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) return loginForm();
-  ME = session.user;
-  let b = { brand: '', model: '', year: null, km: null, price_gs: null, kind: 'deportiva', description: '', photos: [], status: 'borrador', bike_id: null };
+// ---------- editor de moto (equipo o vendedor) ----------
+async function viewEditor(id, mode) {
+  const team = mode === 'team';
+  const back = team ? '#/equipo' : '#/mis-motos';
+  if (!ACC.session) return loginForm(location.hash);
+  if (team && !isTeam()) return (location.hash = '#/mis-motos');
+  const me = ACC.session.user;
+  let b = { brand: '', model: '', year: null, km: null, price_gs: null, kind: 'deportiva', description: '', accessories: '', photos: [], status: team ? 'borrador' : 'revision', bike_id: null, featured: 'ninguno', owner_type: team ? 'n1' : 'particular' };
   if (id !== 'nueva') {
     const { data } = await sb.from('garage_bikes').select('*').eq('id', id).maybeSingle();
-    if (!data) return toast('No se encontró la moto'), (location.hash = '#/equipo');
+    if (!data) return toast('No se encontró la moto'), (location.hash = back);
     b = data;
   }
   setTitle(id === 'nueva' ? 'Cargar moto' : `Editar ${b.brand} ${b.model}`);
-  const { data: isAdmin } = await sb.rpc('is_garage_admin');
-  const { data: myBikes } = await sb.from('bikes').select('id,brand,model').eq('user_id', ME.id);
+  const S = await settings();
+  const { data: myBikes } = team ? await sb.from('bikes').select('id,brand,model').eq('user_id', me.id) : { data: [] };
   const f = {
     brand: h('input', { id: 'f-brand', required: true, maxlength: 40, value: b.brand, placeholder: 'Kawasaki' }),
     model: h('input', { id: 'f-model', required: true, maxlength: 60, value: b.model, placeholder: 'ZX-6R' }),
     year: h('input', { id: 'f-year', type: 'number', min: 1950, max: 2100, value: b.year ?? '' }),
     km: h('input', { id: 'f-km', type: 'number', min: 0, value: b.km ?? '' }),
-    price: h('input', { id: 'f-price', type: 'number', min: 0, step: 1000, value: b.price_gs ?? '', placeholder: '45000000' }),
+    price: h('input', { id: 'f-price', type: 'number', min: 0, step: 1000, value: b.price_gs ?? '', placeholder: '45000000', required: !team }),
     kind: h('select', { id: 'f-kind' }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: b.kind === k }, v))),
-    status: h('select', { id: 'f-status' }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: b.status === k }, v))),
-    link: h('select', { id: 'f-link' }, h('option', { value: '' }, 'No vincular'), (myBikes || []).map((m) => h('option', { value: m.id, selected: b.bike_id === m.id }, `${m.brand} ${m.model}`))),
-    desc: h('textarea', { id: 'f-desc', maxlength: 3000 }),
+    desc: h('textarea', { id: 'f-desc', maxlength: 3000, placeholder: 'Estado, mantenimiento, motivo de venta… Si tenés un video en YouTube, pegá el link acá.' }),
+    acc: h('textarea', { id: 'f-acc', maxlength: 1500, placeholder: 'Un accesorio por línea, por ejemplo:\nEscape deportivo\nCasco incluido\nBaúl trasero' }),
   };
   f.desc.value = b.description || '';
+  f.acc.value = b.accessories || '';
+  const t = team ? {
+    status: h('select', { id: 'f-status' }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: b.status === k }, v))),
+    owner: h('select', { id: 'f-owner' }, h('option', { value: 'n1', selected: b.owner_type === 'n1' }, 'Moto de N+1'), h('option', { value: 'particular', selected: b.owner_type === 'particular' }, 'Moto de un particular')),
+    featured: h('select', { id: 'f-feat' }, h('option', { value: 'ninguno' }, 'Normal'), Object.entries(PLANS).map(([k, v]) => h('option', { value: k, selected: b.featured === k }, v))),
+    until: h('input', { id: 'f-until', type: 'date', value: b.featured_until || '' }),
+    link: h('select', { id: 'f-link' }, h('option', { value: '' }, 'No vincular'), (myBikes || []).map((m) => h('option', { value: m.id, selected: b.bike_id === m.id }, `${m.brand} ${m.model}`))),
+    note: h('input', { id: 'f-note', maxlength: 600, value: b.review_note || '', placeholder: 'Ej.: la foto de la cédula verde no se lee' }),
+    commission: h('input', { id: 'f-com', type: 'number', min: 0, max: 100, step: 0.5, value: b.commission_pct ?? '' }),
+    buyer: h('input', { id: 'f-buyer', maxlength: 60, value: b.buyer_name || '', placeholder: 'Nombre del comprador' }),
+    consent: h('input', { id: 'f-consent', type: 'checkbox', checked: !!b.buyer_consent, class: 'cb' }),
+    soldMsg: h('input', { id: 'f-soldmsg', maxlength: 300, value: b.sold_message || '', placeholder: 'Ej.: ¡Que la disfrutes en muchas rodadas!' }),
+  } : null;
   let photos = [...(b.photos || [])];
   const photoWrap = h('div', { class: 'photos' });
   const drawPhotos = () => {
@@ -456,7 +481,7 @@ async function viewEditor(id) {
     for (const file of files) {
       try {
         const blob = await shrink(file);
-        const path = `${ME.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+        const path = `${me.id}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
         const { error } = await sb.storage.from('garage').upload(path, blob, { contentType: 'image/jpeg' });
         if (error) throw error;
         photos.push(sb.storage.from('garage').getPublicUrl(path).data.publicUrl);
@@ -469,49 +494,211 @@ async function viewEditor(id) {
     toast('Fotos listas. Acordate de guardar.');
   } });
   const err = h('p', { class: 'err full', role: 'alert' });
-  const save = h('button', { class: 'btn', type: 'submit' }, 'Guardar');
+  const save = h('button', { class: 'btn', type: 'submit' }, id === 'nueva' ? (team ? 'Guardar' : 'Guardar y seguir con la documentación') : 'Guardar cambios');
   const num = (el) => (el.value === '' ? null : Number(el.value));
   const form = h('form', { class: 'box form', onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
-    const row = { brand: f.brand.value.trim(), model: f.model.value.trim(), year: num(f.year), km: num(f.km), price_gs: num(f.price), kind: f.kind.value, status: f.status.value, bike_id: f.link.value || null, description: f.desc.value.trim(), photos };
+    const row = { brand: f.brand.value.trim(), model: f.model.value.trim(), year: num(f.year), km: num(f.km), price_gs: num(f.price), kind: f.kind.value, description: f.desc.value.trim(), accessories: f.acc.value.trim(), photos };
     if (!row.brand || !row.model) return (err.textContent = 'Falta la marca o el modelo.');
-    save.setAttribute('aria-busy', 'true');
-    const q = id === 'nueva' ? sb.from('garage_bikes').insert(row).select('id').single() : sb.from('garage_bikes').update(row).eq('id', id).select('id').single();
+    if (!team && !photos.length) return (err.textContent = 'Subí al menos una foto de la moto.');
+    if (team) Object.assign(row, {
+      status: t.status.value, owner_type: t.owner.value, featured: t.featured.value,
+      featured_until: t.featured.value === 'ninguno' ? null : t.until.value || enDias(Number(S.dias_destacado) || 30),
+      bike_id: t.link.value || b.bike_id || null, review_note: t.note.value.trim(), commission_pct: num(t.commission),
+      buyer_name: t.buyer.value.trim() || null, buyer_consent: t.consent.checked, sold_message: t.soldMsg.value.trim(),
+      promo_requested: t.featured.value !== 'ninguno' ? null : b.promo_requested ?? null,
+    });
+    else if (id === 'nueva') row.seller_id = me.id;
+    if (team && row.status === 'vendida' && row.buyer_name && !row.buyer_consent && !confirm('El nombre del comprador no se va a mostrar porque no marcaste que dio permiso. ¿Guardar igual?')) return;
+    busy(save, true);
+    const q = id === 'nueva' ? sb.from('garage_bikes').insert(row).select('id,status').single() : sb.from('garage_bikes').update(row).eq('id', id).select('id,status').single();
     const { data, error } = await q;
-    save.removeAttribute('aria-busy');
+    busy(save, false);
     if (error) return (err.textContent = 'No se pudo guardar. Revisá los datos.');
-    toast(row.status === 'borrador' ? 'Guardada como borrador (no se ve en la web)' : 'Moto publicada');
-    if (id === 'nueva') location.hash = `#/equipo/moto/${data.id}`;
+    if (!team && id !== 'nueva' && b.status !== data.status && data.status === 'revision') toast('Guardado. Como cambiaste datos importantes, el equipo la vuelve a revisar.');
+    else toast(id === 'nueva' && !team ? 'Moto cargada. Ahora subí la documentación.' : 'Guardado');
+    if (id === 'nueva') location.hash = `${team ? '#/equipo/moto/' : '#/mis-motos/'}${data.id}`;
+    else viewEditor(id, mode);
   } },
     h('h2', { class: 'full' }, id === 'nueva' ? 'Cargar moto' : `${b.brand} ${b.model}`),
+    id !== 'nueva' ? h('p', { class: 'muted full', style: 'margin:0' }, `Estado: ${STATUS[b.status]}${b.review_note && !team ? ' · Nota del equipo: ' + b.review_note : ''}`) : null,
     h('label', { for: 'f-brand' }, 'Marca', f.brand), h('label', { for: 'f-model' }, 'Modelo', f.model),
     h('label', { for: 'f-year' }, 'Año', f.year), h('label', { for: 'f-km' }, 'Kilómetros', f.km),
     h('label', { for: 'f-price' }, 'Precio en guaraníes', f.price), h('label', { for: 'f-kind' }, 'Tipo', f.kind),
-    h('label', { for: 'f-status' }, 'Estado', f.status),
-    h('label', { for: 'f-link' }, 'Vincular con tu moto en la app (suma sus rodadas)', f.link),
-    h('label', { class: 'full', for: 'f-desc' }, 'Descripción (si pegás el link del video de YouTube, se muestra el video en la ficha)', f.desc),
+    h('label', { class: 'full', for: 'f-desc' }, 'Descripción (si pegás el link del video de YouTube, se muestra en la publicación)', f.desc),
+    h('label', { class: 'full', for: 'f-acc' }, 'Accesorios incluidos (uno por línea)', f.acc),
     h('div', { class: 'full' }, h('label', { for: 'f-files' }, 'Fotos (hasta 12; la primera es la portada)', fileIn), h('div', { style: 'margin-top:10px' }, photoWrap)),
+    team ? [
+      h('h3', { class: 'full sub' }, 'Solo equipo'),
+      h('label', { for: 'f-status' }, 'Estado', t.status), h('label', { for: 'f-owner' }, 'De quién es', t.owner),
+      h('label', { for: 'f-feat' }, 'Destacado', t.featured), h('label', { for: 'f-until' }, 'Destacada hasta', t.until),
+      h('label', { for: 'f-com' }, `Comisión de N+1 (%)${S.comision_pct ? ' · general: ' + S.comision_pct + '%' : ''}`, t.commission),
+      h('label', { for: 'f-link' }, 'Vincular con tu moto en la app (suma sus rodadas)', t.link),
+      h('label', { class: 'full', for: 'f-note' }, 'Nota para el vendedor (qué tiene que corregir)', t.note),
+      h('h3', { class: 'full sub' }, 'Si se vendió'),
+      h('label', { for: 'f-buyer' }, 'Comprador', t.buyer),
+      h('label', { for: 'f-consent', class: 'check' }, t.consent, 'El comprador aceptó que se muestre su nombre'),
+      h('label', { class: 'full', for: 'f-soldmsg' }, 'Mensaje de agradecimiento (opcional)', t.soldMsg),
+    ] : null,
     err,
-    h('div', { class: 'full row' }, save, h('a', { class: 'btn ghost', href: '#/equipo' }, 'Volver'), id !== 'nueva' && b.status !== 'borrador' ? h('a', { class: 'btn ghost', href: `#/moto/${id}`, target: '_blank' }, 'Ver en la web') : null,
-      id !== 'nueva' && isAdmin ? h('button', { class: 'btn danger', type: 'button', onclick: () => deleteBike(b) }, 'Borrar moto') : null));
-  const parts = [form];
-  if (id !== 'nueva') parts.push(await historyBox(id));
+    h('div', { class: 'full row' }, save, h('a', { class: 'btn ghost', href: back }, 'Volver'),
+      id !== 'nueva' ? h('a', { class: 'btn ghost', href: `#/moto/${id}` }, PUBLIC.includes(b.status) ? 'Ver publicación' : 'Vista previa') : null,
+      id !== 'nueva' && ACC.role === 'admin' ? h('button', { class: 'btn danger', type: 'button', onclick: () => deleteBike(b) }, 'Borrar moto') : null));
+  const parts = [];
+  if (id !== 'nueva' && team && ['revision', 'contrato'].includes(b.status)) parts.push(await reviewBox(b));
+  if (id !== 'nueva' && team && b.promo_requested) parts.push(promoAdminBox(b, S));
+  parts.push(form);
+  if (id !== 'nueva') {
+    parts.push(await docsBox(b, team));
+    if (!team && ['contrato', 'venta', 'reservada'].includes(b.status)) parts.push(h('div', { class: 'box' }, h('h2', {}, 'Contrato'), h('p', { class: 'muted' }, 'Descargalo, imprimilo, firmalo y subilo arriba como "Contrato firmado".'), h('a', { class: 'btn', href: `#/contrato/${b.id}` }, 'Ver e imprimir el contrato')));
+    if (!team && ['venta', 'reservada'].includes(b.status)) parts.push(promoSellerBox(b, S));
+    parts.push(await historyBox(id, mode));
+  }
   $main.replaceChildren(h('div', { class: 'wrap panel' }, parts));
-  window.scrollTo(0, 0);
+  if (location.hash.endsWith('#destacar')) document.getElementById('destacar')?.scrollIntoView();
+  else window.scrollTo(0, 0);
 }
-async function historyBox(gid) {
+/** Aprobar / pedir cambios / publicar (equipo) */
+async function reviewBox(b) {
+  const { data: docs } = await sb.from('garage_docs').select('kind,verified').eq('garage_bike_id', b.id);
+  const S = await settings();
+  const has = (k, v) => (docs || []).some((d) => d.kind === k && (!v || d.verified));
+  const setStatus = async (status, extra = {}, msg) => {
+    const { error } = await sb.from('garage_bikes').update({ status, ...extra }).eq('id', b.id);
+    if (error) return toast('No se pudo cambiar');
+    toast(msg);
+    viewEditor(b.id, 'team');
+  };
+  const note = () => document.getElementById('f-note')?.value.trim() || '';
+  const pct = b.commission_pct ?? (S.comision_pct ? Number(S.comision_pct) : null);
+  return h('div', { class: 'box review' },
+    h('h2', {}, b.status === 'revision' ? 'Revisar esta moto' : 'Esperando el contrato firmado'),
+    h('ul', { class: 'acc' },
+      h('li', {}, has('cedula_verde') ? '✓' : '✗', ' Cédula verde', has('cedula_verde', true) ? ' (verificada)' : ''),
+      h('li', {}, has('habilitacion') ? '✓' : '✗', ' Habilitación', has('habilitacion', true) ? ' (verificada)' : ''),
+      h('li', {}, has('titulo') ? '✓' : '–', ' Título / factura'),
+      h('li', {}, has('contrato_firmado') ? '✓' : '✗', ' Contrato firmado', has('contrato_firmado', true) ? ' (verificado)' : '')),
+    b.status === 'revision' ? h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => {
+        if (pct == null && !confirm('Todavía no cargaste la comisión (en Textos y venta, o en esta moto). El contrato va a salir con el porcentaje en blanco. ¿Seguir?')) return;
+        setStatus('contrato', { commission_pct: pct, review_note: '' }, 'Aprobada: el vendedor ya puede descargar el contrato');
+      } }, 'Aprobar y pedir contrato'),
+      h('button', { class: 'btn ghost', onclick: () => {
+        if (!note()) return toast('Escribí en "Nota para el vendedor" qué tiene que corregir');
+        setStatus('rechazada', { review_note: note() }, 'Se le pidieron cambios al vendedor');
+      } }, 'Pedir cambios')) : null,
+    b.status === 'contrato' ? h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => {
+        if (!has('contrato_firmado')) return toast('Todavía no subió el contrato firmado');
+        if (!has('contrato_firmado', true) && !confirm('El contrato firmado no está marcado como verificado. ¿Publicar igual?')) return;
+        setStatus('venta', {}, '¡Publicada en el garage!');
+      } }, 'Publicar en el garage'),
+      h('button', { class: 'btn ghost', onclick: () => {
+        if (!note()) return toast('Escribí en "Nota para el vendedor" qué tiene que corregir');
+        setStatus('rechazada', { review_note: note() }, 'Se le pidieron cambios al vendedor');
+      } }, 'Pedir cambios')) : null);
+}
+/** Documentación privada: solo el vendedor y el equipo */
+async function docsBox(b, team) {
+  const { data: docs } = await sb.from('garage_docs').select('*').eq('garage_bike_id', b.id).order('created_at', { ascending: false });
+  const kind = h('select', { id: 'd-kind' }, Object.entries(DOCS).filter(([k]) => team || k !== 'comprobante_pago' || true).map(([k, v]) => h('option', { value: k }, v)));
+  const file = h('input', { id: 'd-file', type: 'file', accept: 'image/*,application/pdf' });
+  const up = h('button', { class: 'btn small', type: 'submit' }, 'Subir documento');
+  return h('div', { class: 'box', id: 'documentos' },
+    h('h2', {}, 'Documentación'),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Es privada: solo la ven el vendedor y el equipo de N+1. En la publicación solo se muestra qué documentos verificó N+1, nunca los archivos.'),
+    docs && docs.length ? h('div', { class: 'list' }, docs.map((d) => h('div', { class: 'item wrapit' },
+      h('div', { class: 'grow' }, h('b', {}, DOCS[d.kind]), h('span', { class: 'muted' }, `${d.file_name || 'archivo'} · ${fecha(d.created_at)}${d.verified ? ' · ✓ verificado' : ''}`)),
+      h('button', { class: 'btn small ghost', onclick: async () => {
+        const { data, error } = await sb.storage.from('garage-docs').createSignedUrl(d.path, 120);
+        if (error) return toast('No se pudo abrir');
+        window.open(data.signedUrl, '_blank', 'noopener');
+      } }, 'Ver'),
+      team ? h('button', { class: 'btn small ghost', onclick: async () => {
+        const { error } = await sb.from('garage_docs').update({ verified: !d.verified }).eq('id', d.id);
+        toast(error ? 'No se pudo cambiar' : d.verified ? 'Verificación quitada' : 'Documento verificado');
+        viewEditor(b.id, 'team');
+      } }, d.verified ? 'Quitar verificación' : 'Verificar') : null,
+      team || !d.verified ? h('button', { class: 'btn small danger', onclick: async () => {
+        if (!confirm('¿Borrar este documento?')) return;
+        await sb.storage.from('garage-docs').remove([d.path]);
+        const { error } = await sb.from('garage_docs').delete().eq('id', d.id);
+        toast(error ? 'No se pudo borrar' : 'Documento borrado');
+        viewEditor(b.id, team ? 'team' : 'seller');
+      } }, 'Borrar') : null)))
+      : h('p', { class: 'muted' }, 'Todavía no hay documentos.'),
+    h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
+      e.preventDefault();
+      const fl = file.files[0];
+      if (!fl) return toast('Elegí un archivo');
+      if (fl.size > 10 * 1024 * 1024) return toast('El archivo pesa más de 10 MB');
+      busy(up, true);
+      try {
+        const isPdf = fl.type === 'application/pdf';
+        const blob = isPdf ? fl : await shrink(fl, 2200);
+        const path = `${b.id}/${kind.value}-${Date.now()}.${isPdf ? 'pdf' : 'jpg'}`;
+        const { error } = await sb.storage.from('garage-docs').upload(path, blob, { contentType: isPdf ? 'application/pdf' : 'image/jpeg' });
+        if (error) throw error;
+        const { error: e2 } = await sb.from('garage_docs').insert({ garage_bike_id: b.id, kind: kind.value, path, file_name: fl.name.slice(0, 120) });
+        if (e2) throw e2;
+        toast(`${DOCS[kind.value]} subido`);
+        viewEditor(b.id, team ? 'team' : 'seller');
+      } catch {
+        toast('No se pudo subir el documento');
+      } finally {
+        busy(up, false);
+      }
+    } },
+      h('label', { for: 'd-kind' }, 'Qué documento es', kind),
+      h('label', { for: 'd-file' }, 'Archivo (foto o PDF, hasta 10 MB)', file),
+      h('div', { class: 'full' }, up)));
+}
+/** El vendedor pide destacar su moto */
+function promoSellerBox(b, S) {
+  const precios = { destacado: S.precio_destacado, fijado: S.precio_fijado };
+  return h('div', { class: 'box', id: 'destacar' },
+    h('h2', {}, '★ Destacar tu moto'),
+    b.featured !== 'ninguno' ? h('p', {}, `Tu moto está ${PLANS[b.featured].toLowerCase()}${b.featured_until ? ' hasta el ' + fecha(b.featured_until) : ''}.`)
+      : b.promo_requested ? h('p', {}, `Pediste: ${PLANS[b.promo_requested]}. Subí el comprobante de la transferencia en Documentación ("Comprobante de pago") y el equipo lo activa.`)
+      : [
+        h('p', { class: 'muted' }, `Que tu moto se vea antes que las demás durante ${S.dias_destacado || 30} días.`),
+        h('div', { class: 'row' }, Object.entries(PLANS).map(([k, v]) => h('button', { class: 'btn small' + (k === 'fijado' ? '' : ' ghost'), onclick: async () => {
+          const { error } = await sb.from('garage_bikes').update({ promo_requested: k }).eq('id', b.id);
+          if (error) return toast('No se pudo pedir');
+          toast('Pedido enviado. Ahora transferí y subí el comprobante.');
+          viewEditor(b.id, 'seller');
+        } }, `${v}${precios[k] ? ' · ' + gs(String(precios[k]).replace(/\D/g, '')) : ''}`))),
+      ],
+    S.datos_transferencia ? h('div', { class: 'note', style: 'white-space:pre-line' }, h('b', {}, 'Datos para transferir:\n'), S.datos_transferencia) : null);
+}
+function promoAdminBox(b, S) {
+  return h('div', { class: 'box review' },
+    h('h2', {}, `El vendedor pidió: ${PLANS[b.promo_requested]}`),
+    h('p', { class: 'muted' }, 'Revisá el comprobante en Documentación. Al activar, dura ' + (S.dias_destacado || 30) + ' días.'),
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: async () => {
+        const { error } = await sb.from('garage_bikes').update({ featured: b.promo_requested, featured_until: enDias(Number(S.dias_destacado) || 30), promo_requested: null }).eq('id', b.id);
+        toast(error ? 'No se pudo activar' : 'Destacado activado'); viewEditor(b.id, 'team');
+      } }, 'Pago confirmado: activar'),
+      h('button', { class: 'btn ghost', onclick: async () => {
+        const { error } = await sb.from('garage_bikes').update({ promo_requested: null }).eq('id', b.id);
+        toast(error ? 'No se pudo' : 'Pedido descartado'); viewEditor(b.id, 'team');
+      } }, 'Descartar pedido')));
+}
+async function historyBox(gid, mode) {
   const { data: hist } = await sb.from('garage_history').select('*').eq('garage_bike_id', gid).order('happened_on', { ascending: false });
   const kind = h('select', { id: 'h-kind' }, Object.entries(HKINDS).map(([k, v]) => h('option', { value: k }, v)));
   const title = h('input', { id: 'h-title', maxlength: 80, required: true, placeholder: 'Service completo' });
-  const date = h('input', { id: 'h-date', type: 'date', value: new Date().toISOString().slice(0, 10), required: true });
+  const date = h('input', { id: 'h-date', type: 'date', value: hoy(), required: true });
   const km = h('input', { id: 'h-km', type: 'number', min: 0 });
   const note = h('input', { id: 'h-note', maxlength: 500, placeholder: 'Aceite, filtros y frenos' });
   kind.addEventListener('change', () => { if (!title.value) title.value = HKINDS[kind.value]; });
-  let editing = null; // registro que se está corrigiendo
+  let editing = null;
   const submit = h('button', { class: 'btn small', type: 'submit' }, 'Agregar a la historia');
-  const cancel = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => viewEditor(gid) }, 'Cancelar');
+  const cancel = h('button', { class: 'btn small ghost', type: 'button', hidden: true, onclick: () => viewEditor(gid, mode) }, 'Cancelar');
   return h('div', { class: 'box' }, h('h2', {}, 'Historia de la moto'),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Services, cambios de aceite, cubiertas, rodadas… Todo suma confianza para el comprador.'),
     h('div', { class: 'list' }, (hist || []).map((x) => h('div', { class: 'item wrapit' },
       h('div', { class: 'grow' }, h('b', {}, x.title), h('span', { class: 'muted' }, [fecha(x.happened_on), x.km != null ? kmTxt(x.km) : null, x.note || null].filter(Boolean).join(' · '))),
       h('button', { class: 'btn small ghost', onclick: () => {
@@ -524,7 +711,7 @@ async function historyBox(gid) {
       h('button', { class: 'btn small danger', onclick: async () => {
         if (!confirm('¿Borrar este registro de la historia?')) return;
         const { error } = await sb.from('garage_history').delete().eq('id', x.id);
-        if (error) toast('No se pudo borrar'); else viewEditor(gid);
+        if (error) toast('No se pudo borrar'); else viewEditor(gid, mode);
       } }, 'Borrar')))),
     h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
       e.preventDefault();
@@ -532,41 +719,226 @@ async function historyBox(gid) {
       const { error } = editing ? await sb.from('garage_history').update(row).eq('id', editing) : await sb.from('garage_history').insert({ garage_bike_id: gid, ...row });
       if (error) return toast('No se pudo guardar');
       toast(editing ? 'Registro corregido' : 'Agregado a la historia');
-      viewEditor(gid);
+      viewEditor(gid, mode);
     } },
       h('label', { for: 'h-kind' }, 'Qué fue', kind), h('label', { for: 'h-title' }, 'Título', title),
       h('label', { for: 'h-date' }, 'Fecha', date), h('label', { for: 'h-km' }, 'Kilómetros en ese momento', km),
       h('label', { class: 'full', for: 'h-note' }, 'Detalle (opcional)', note),
       h('div', { class: 'full row' }, submit, cancel)));
 }
-/** Achica la foto antes de subirla (máx. 1600 px, JPEG) para que cargue rápido y no ocupe espacio */
-function shrink(file) {
-  return new Promise((ok, fail) => {
-    const img = new Image();
-    img.onload = () => {
-      const s = Math.min(1, 1600 / Math.max(img.width, img.height));
-      const c = document.createElement('canvas');
-      c.width = Math.round(img.width * s);
-      c.height = Math.round(img.height * s);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
-      URL.revokeObjectURL(img.src);
-      c.toBlob((b) => (b ? ok(b) : fail(new Error('foto'))), 'image/jpeg', 0.82);
-    };
-    img.onerror = fail;
-    img.src = URL.createObjectURL(file);
-  });
+/** Borra la moto, su historia, sus fotos y documentos (solo administradores) */
+async function deleteBike(b) {
+  if (!confirm(`¿Borrar para siempre la ${b.brand} ${b.model}?\n\nSe borran también sus fotos, documentos e historia. No se puede deshacer.\nSi solo querés ocultarla, cambiá el estado a "Borrador" o "Retirada".`)) return;
+  const { data: docs } = await sb.from('garage_docs').select('path').eq('garage_bike_id', b.id);
+  const paths = (b.photos || []).map((u) => u.split('/object/public/garage/')[1]).filter(Boolean).map(decodeURIComponent);
+  const { error } = await sb.from('garage_bikes').delete().eq('id', b.id);
+  if (error) return toast('No se pudo borrar');
+  if (paths.length) await sb.storage.from('garage').remove(paths);
+  if (docs && docs.length) await sb.storage.from('garage-docs').remove(docs.map((d) => d.path));
+  toast('Moto borrada');
+  if (location.hash.startsWith('#/equipo/moto/')) location.hash = '#/equipo';
+  else viewTeam();
+}
+
+// ---------- contrato imprimible ----------
+const CONTRATO_BASE = `PRIMERA – OBJETO. EL VENDEDOR encarga a N+1 la publicación y promoción de la motocicleta descripta en este contrato en el sitio y las redes de N+1, con el fin de conseguir un comprador. N+1 actúa como intermediario y no es propietario de la motocicleta.
+SEGUNDA – PRECIO Y COMISIÓN. El precio de publicación es el indicado en este contrato y puede cambiarse de común acuerdo. Si la motocicleta se vende a un comprador que llegó a través de N+1 (su sitio, sus redes o su equipo), EL VENDEDOR pagará a N+1 la comisión indicada sobre el precio final de venta, dentro de los 5 (cinco) días hábiles siguientes a la venta.
+TERCERA – DECLARACIONES DEL VENDEDOR. EL VENDEDOR declara que es el titular de la motocicleta o que está autorizado a venderla; que la documentación que entregó (cédula verde, habilitación y demás) es auténtica y está vigente; y que la motocicleta está libre de deudas, prendas, embargos y denuncias. EL VENDEDOR responde por la veracidad de los datos publicados y por los vicios ocultos de la motocicleta.
+CUARTA – OBLIGACIONES DE N+1. N+1 publicará la motocicleta, responderá consultas, coordinará visitas y pruebas con los interesados y verificará la documentación entregada. N+1 no garantiza la venta ni el estado mecánico de la motocicleta.
+QUINTA – VENTAS FUERA DE N+1. Si dentro de los 60 (sesenta) días posteriores a retirar la publicación EL VENDEDOR vende la motocicleta a una persona que la conoció por medio de N+1, igualmente corresponde la comisión.
+SEXTA – PUBLICACIÓN DESTACADA. Los pagos por destacar o fijar la publicación no son reembolsables y no forman parte de la comisión.
+SÉPTIMA – DURACIÓN. Este contrato rige desde su firma hasta la venta de la motocicleta o hasta que cualquiera de las partes lo dé por terminado avisando por escrito, sin perjuicio de la cláusula quinta.
+OCTAVA – DATOS PERSONALES. N+1 usará los datos y documentos del VENDEDOR solo para verificar la motocicleta y gestionar la venta, y no los publicará.
+NOVENA – JURISDICCIÓN. Para cualquier diferencia, las partes se someten a los tribunales de la ciudad de Asunción, República del Paraguay.`;
+async function viewContract(id) {
+  setTitle('Contrato');
+  if (!ACC.session) return loginForm(location.hash, 'Entrá con tu cuenta para ver el contrato.');
+  const [{ data: b }, { data: seller }, S] = await Promise.all([
+    sb.from('garage_bikes').select('*').eq('id', id).maybeSingle(),
+    sb.rpc('garage_seller_name', { p_bike: id }),
+    settings(),
+  ]);
+  if (!b) return $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'empty' }, h('h3', {}, 'No encontramos el contrato'))));
+  const pct = b.commission_pct ?? (S.comision_pct ? Number(S.comision_pct) : null);
+  const draft = S.contrato_aprobado !== 'si';
+  const clauses = (S.contrato_clausulas || CONTRATO_BASE).split('\n').map((x) => x.trim()).filter(Boolean);
+  const line = (label, value) => h('p', {}, h('b', {}, label + ': '), value || '______________________________');
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', { class: 'row noprint' }, h('button', { class: 'btn', onclick: () => window.print() }, 'Imprimir o guardar como PDF'), h('a', { class: 'btn ghost', href: isTeam() && b.seller_id !== ACC.session.user.id ? `#/equipo/moto/${id}` : `#/mis-motos/${id}` }, 'Volver')),
+    h('p', { class: 'muted noprint' }, 'Imprimilo, completá tus datos a mano, firmalo y subilo escaneado o en foto como "Contrato firmado".'),
+    h('article', { class: 'contract' + (draft ? ' draft' : '') },
+      draft ? h('div', { class: 'draft-mark' }, 'MODELO EN REVISIÓN LEGAL') : null,
+      h('div', { class: 'c-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'CONTRATO DE PUBLICACIÓN E INTERMEDIACIÓN DE VENTA'), h('span', {}, 'Garage N+1 · nmasuno'))),
+      h('p', {}, `En la ciudad de ______________, a los ____ días del mes de ______________ de ${new Date().getFullYear()}, entre N+1 (en adelante "N+1") y el/la Sr./Sra. ${seller || '______________________________'} (en adelante "EL VENDEDOR"), se celebra el presente contrato.`),
+      h('h3', {}, 'Datos del vendedor'),
+      line('Nombre y apellido', seller), line('Cédula de identidad N°', ''), line('Domicilio', ''), line('Teléfono', ''),
+      h('h3', {}, 'Datos de la motocicleta'),
+      line('Marca y modelo', `${b.brand} ${b.model}`), line('Año', b.year ? String(b.year) : ''), line('Kilometraje', b.km != null ? kmTxt(b.km) : ''),
+      line('Chapa / N° de chasis', ''), line('Precio de publicación', gs(b.price_gs)),
+      line('Comisión de N+1', pct != null ? `${pct}% del precio final de venta` : ''),
+      line('Código de la publicación', b.id.slice(0, 8).toUpperCase()),
+      h('h3', {}, 'Cláusulas'),
+      clauses.map((c) => h('p', { class: 'clause' }, c)),
+      h('div', { class: 'signs' },
+        h('div', {}, h('span', {}, 'Firma del vendedor'), h('span', {}, 'Aclaración: ____________________'), h('span', {}, 'C.I. N°: ____________________')),
+        h('div', {}, h('span', {}, 'Por N+1'), h('span', {}, 'Aclaración: ____________________'), h('span', {}, 'Fecha: ____ / ____ / ________'))))));
+  window.scrollTo(0, 0);
 }
 
 // ---------- mis favoritas ----------
 async function viewFavs() {
   setTitle('Mis favoritas');
   if (!ACC.session) return loginForm('#/favoritas');
-  const { data: favs } = await sb.from('garage_favorites').select('garage_bike_id, garage_bikes(id,brand,model,year,km,price_gs,kind,photos,status)').order('created_at', { ascending: false });
+  const { data: favs } = await sb.from('garage_favorites').select(`garage_bike_id, garage_bikes(${LIST_FIELDS})`).order('created_at', { ascending: false });
   const bikes = (favs || []).map((f) => f.garage_bikes).filter(Boolean);
   $main.replaceChildren(h('div', { class: 'wrap panel' },
-    h('div', {}, h('span', { class: 'kicker' }, 'TU CUENTA'), h('h2', { style: 'font-size:34px' }, 'Mis favoritas')),
+    h('div', {}, h('span', { class: 'kicker' }, 'TU CUENTA'), h('h1', { class: 'page-title' }, 'Mis favoritas')),
     bikes.length ? h('div', { class: 'grid' }, bikes.map(card))
       : h('div', { class: 'empty' }, h('h3', {}, 'Todavía no guardaste motos'), 'Tocá el corazón de una moto para tenerla a mano.')));
+}
+
+// ---------- panel del equipo / administración ----------
+async function viewTeam() {
+  setTitle('Panel');
+  if (!ACC.session) return loginForm('#/equipo');
+  if (!isTeam()) {
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box' },
+      h('h2', {}, 'Este panel es solo para el equipo del garage'),
+      h('p', { class: 'muted' }, `Entraste como ${ACC.session.user.email}. Para vender tu moto, entrá a "Vender mi moto". Si sos del equipo, pedile a un administrador que te sume con este correo.`),
+      h('div', { class: 'row' }, h('a', { class: 'btn small', href: '#/vender' }, 'Vender mi moto'), h('a', { class: 'btn small ghost', href: '#/mis-motos' }, 'Mis motos')))));
+    return;
+  }
+  const isAdmin = ACC.role === 'admin';
+  const [{ data: bikes }, { data: team }] = await Promise.all([
+    sb.from('garage_bikes').select('id,brand,model,year,price_gs,status,photos,featured,featured_until,promo_requested,owner_type,updated_at').order('updated_at', { ascending: false }),
+    sb.rpc('garage_team_list'),
+  ]);
+  const all = bikes || [];
+  const pend = all.filter((b) => ['revision', 'contrato'].includes(b.status) || b.promo_requested);
+  const row = (b) => {
+    const st = h('select', { 'aria-label': `Estado de ${b.brand} ${b.model}`, class: 'mini', onchange: async () => {
+      const { error } = await sb.from('garage_bikes').update({ status: st.value }).eq('id', b.id);
+      toast(error ? 'No se pudo cambiar el estado' : `${b.brand} ${b.model}: ${STATUS[st.value]}`);
+    } }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: b.status === k }, v)));
+    return h('div', { class: 'item wrapit' },
+      h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
+      h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`),
+        h('span', { class: 'muted' }, [b.owner_type === 'particular' ? 'Particular' : 'N+1', gs(b.price_gs) || 'sin precio', b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] : null].filter(Boolean).join(' · '))),
+      st,
+      h('a', { class: 'btn small ghost', href: `#/equipo/moto/${b.id}` }, ['revision', 'contrato'].includes(b.status) || b.promo_requested ? 'Revisar' : 'Editar'),
+      h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver'),
+      isAdmin ? h('button', { class: 'btn small danger', onclick: () => deleteBike(b) }, 'Borrar') : null);
+  };
+  const sections = [
+    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
+      h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
+    h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
+      [['p-pend', `Para revisar (${pend.length})`], ['p-motos', 'Todas las motos'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+        .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
+    h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
+      pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
+    h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Todas las motos (${all.length})`),
+      all.length ? h('div', { class: 'list' }, all.map(row)) : h('p', { class: 'muted' }, 'Todavía no hay motos.')),
+  ];
+  if (isAdmin) sections.push(await textsBox(), teamBox(team));
+  else sections.push(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));
+  $main.replaceChildren(h('div', { class: 'wrap panel' }, sections));
+}
+async function textsBox() {
+  SETTINGS = null;
+  const S = await settings();
+  const fields = [
+    ['h', 'Portada y contacto'],
+    ['aviso', 'Aviso arriba de todo (vacío = no se muestra)', 'text', 'Ej.: Este sábado rodada abierta desde el garage'],
+    ['hero_titulo', 'Título principal', 'text'],
+    ['hero_verde', 'Título en verde', 'text'],
+    ['hero_texto', 'Texto de la portada', 'area'],
+    ['cta_titulo', 'Título del contacto', 'text'],
+    ['cta_texto', 'Texto del contacto', 'area'],
+    ['redes_texto', 'Texto de la sección de redes', 'text'],
+    ['whatsapp', 'WhatsApp de contacto (con 595, sin el 0)', 'tel', '595981123456'],
+    ['h', 'Venta de motos de particulares'],
+    ['comision_pct', 'Comisión de N+1 (%) · vacío = a definir', 'num', '5'],
+    ['dias_destacado', 'Días que dura un destacado', 'num', '30'],
+    ['precio_destacado', 'Precio de "Destacada" (Gs.)', 'num', '50000'],
+    ['precio_fijado', 'Precio de "Fijada arriba" (Gs.)', 'num', '100000'],
+    ['datos_transferencia', 'Datos para transferir (banco, cuenta, titular, alias)', 'area'],
+    ['contrato_clausulas', 'Cláusulas del contrato (una por línea · vacío = modelo base)', 'big'],
+    ['contrato_aprobado', 'Contrato revisado por un abogado', 'yesno'],
+  ];
+  const inputs = {};
+  return h('form', { class: 'box form', id: 'p-textos', onsubmit: async (e) => {
+    e.preventDefault();
+    const rows = fields.filter(([k]) => k !== 'h').map(([k]) => ({ key: k, value: inputs[k].value.trim() }));
+    const wa = rows.find((r) => r.key === 'whatsapp');
+    wa.value = wa.value.replace(/\D/g, '');
+    if (wa.value && (wa.value.length < 10 || !wa.value.startsWith('595'))) return toast('El WhatsApp va con el código de país: 595 y el número sin el 0');
+    for (const r of rows) if (!r.value && ['hero_titulo', 'hero_verde', 'hero_texto', 'cta_titulo', 'cta_texto', 'redes_texto', 'dias_destacado'].includes(r.key)) r.value = DEF[r.key];
+    const { error } = await sb.from('garage_settings').upsert(rows);
+    if (error) return toast('No se pudo guardar');
+    SETTINGS = null;
+    toast('Guardado: ya se ve en la web');
+    viewTeam();
+  } },
+    h('h2', { class: 'full' }, 'Textos y venta'),
+    h('p', { class: 'muted full', style: 'margin:0' }, 'Lo que cambies acá se ve al instante en la web.'),
+    fields.map(([k, label, type, ph]) => {
+      if (k === 'h') return h('h3', { class: 'full sub' }, label);
+      let el;
+      if (type === 'yesno') el = h('select', { id: 's-' + k }, h('option', { value: 'no' }, 'No: el contrato sale marcado "en revisión legal"'), h('option', { value: 'si' }, 'Sí: ya está aprobado'));
+      else if (type === 'area' || type === 'big') el = h('textarea', { id: 's-' + k, maxlength: type === 'big' ? 8000 : 600, style: type === 'big' ? 'min-height:260px' : null, placeholder: type === 'big' ? 'Dejalo vacío para usar el modelo base' : '' });
+      else el = h('input', { id: 's-' + k, maxlength: type === 'tel' ? 20 : 120, inputmode: type === 'tel' ? 'tel' : type === 'num' ? 'decimal' : null, placeholder: ph || '' });
+      el.value = S[k] || '';
+      inputs[k] = el;
+      return h('label', { class: ['area', 'big'].includes(type) || k === 'aviso' ? 'full' : '', for: 's-' + k }, label, el);
+    }),
+    h('div', { class: 'full row' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar'), h('a', { class: 'btn ghost', href: '#/' }, 'Ver la web')));
+}
+function teamBox(team) {
+  const email = h('input', { type: 'email', id: 't-email', placeholder: 'correo@ejemplo.com' });
+  const asAdmin = h('input', { type: 'checkbox', id: 't-admin', class: 'cb' });
+  return h('div', { class: 'box', id: 'p-equipo' }, h('h2', {}, 'Equipo'),
+    h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'El equipo revisa y edita motos. Los administradores además borran, cambian textos y precios, y manejan el equipo. Solo ustedes pueden sumar gente.'),
+    h('div', { class: 'list' }, (team || []).map((t) => h('div', { class: 'item wrapit' },
+      h('div', { class: 'grow' }, h('b', {}, t.name || t.email), h('span', { class: 'muted' }, `${t.email}${t.is_admin ? ' · administrador' : ' · equipo'}`)),
+      t.user_id !== ACC.session.user.id ? h('button', { class: 'btn small ghost', onclick: async () => {
+        if (!confirm(t.is_admin ? `¿Quitarle el permiso de administrador a ${t.name || t.email}?` : `¿Hacer administrador a ${t.name || t.email}?`)) return;
+        const { error } = await sb.rpc('garage_team_set_admin', { p_user: t.user_id, p_admin: !t.is_admin });
+        if (error) toast('No se pudo cambiar'); else viewTeam();
+      } }, t.is_admin ? 'Quitar admin' : 'Hacer admin') : null,
+      t.user_id !== ACC.session.user.id ? h('button', { class: 'btn small danger', onclick: async () => {
+        if (!confirm(`¿Quitar a ${t.name || t.email} del equipo?`)) return;
+        const { error } = await sb.rpc('garage_team_remove', { p_user: t.user_id });
+        if (error) toast('No se pudo quitar'); else viewTeam();
+      } }, 'Quitar') : null))),
+    h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
+      e.preventDefault();
+      const { data, error } = await sb.rpc('garage_team_add', { p_email: email.value, p_admin: asAdmin.checked });
+      if (error) return toast('No se pudo sumar');
+      if (data === 'no_account') return toast('Ese correo no tiene cuenta en la app N+1. Que se registre primero.');
+      toast('Sumado al equipo');
+      viewTeam();
+    } }, h('label', { for: 't-email' }, 'Sumar por el correo de su cuenta en la app', email),
+      h('label', { for: 't-admin', class: 'check' }, asAdmin, 'Sumar como administrador'),
+      h('div', { class: 'full' }, h('button', { class: 'btn small', type: 'submit' }, 'Sumar al equipo'))));
+}
+
+/** Achica la foto antes de subirla (JPEG) para que cargue rápido y no ocupe espacio */
+function shrink(file, max = 1600) {
+  return new Promise((ok, fail) => {
+    const img = new Image();
+    img.onload = () => {
+      const s = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * s);
+      c.height = Math.round(img.height * s);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(img.src);
+      c.toBlob((b) => (b ? ok(b) : fail(new Error('foto'))), 'image/jpeg', 0.85);
+    };
+    img.onerror = fail;
+    img.src = URL.createObjectURL(file);
+  });
 }
 
 // ---------- rutas ----------
@@ -576,8 +948,13 @@ async function route() {
   const p = path.split('/').filter(Boolean);
   try {
     if (p[0] === 'moto' && p[1]) await viewBike(p[1]);
-    else if (p[0] === 'equipo' && p[1] === 'moto' && p[2]) await viewEditor(p[2]);
+    else if (p[0] === 'equipo' && p[1] === 'moto' && p[2]) await viewEditor(p[2], 'team');
     else if (p[0] === 'equipo') await viewTeam();
+    else if (p[0] === 'mis-motos' && p[1]) await viewEditor(p[1], 'seller');
+    else if (p[0] === 'mis-motos') await viewMyBikes();
+    else if (p[0] === 'vender') await viewSell();
+    else if (p[0] === 'contrato' && p[1]) await viewContract(p[1]);
+    else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/mis-motos/nueva', 'Entrá con tu cuenta de la app N+1 para publicar tu moto. ¿No tenés? Bajate la app y registrate gratis.');
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
     else await viewHome(anchor);
@@ -587,6 +964,7 @@ async function route() {
   }
   $main.focus({ preventScroll: true });
 }
+
 // Intro: se puede saltar tocando o con una tecla; al terminar se saca de la página
 (function intro() {
   const el = document.getElementById('intro');

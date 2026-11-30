@@ -215,3 +215,59 @@ textarea{min-height:110px;resize:vertical}
 .fav.inline{position:static;border:1.5px solid #3a3a3a;background:transparent;width:48px;height:48px}
 .fav.inline[aria-pressed=true]{background:var(--green);border-color:var(--green)}
 label.check{flex-direction:row;align-items:center;gap:10px;align-self:end;min-height:46px}
+
+/* ---------- Marketplace ---------- */
+.ph .badges{position:absolute;top:12px;left:12px;right:64px;display:flex;flex-wrap:wrap;gap:6px}
+.badges .badge{position:static}
+.badge.pin{background:#ffd21f;color:#0b0b0b}
+.cardwrap.featured .card{box-shadow:0 0 0 2px #ffd21f}
+.sold{display:flex;flex-direction:column;border-radius:18px;overflow:hidden;background:var(--card);text-decoration:none;color:inherit}
+.sold .ph{aspect-ratio:16/10;border-radius:0}
+.sold .ph img{filter:grayscale(1) brightness(.5)}
+.stamp{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-12deg);border:3px solid var(--green);color:var(--green);font-weight:900;font-size:26px;letter-spacing:4px;padding:4px 14px;border-radius:10px;background:rgba(0,0,0,.35)}
+.sold-body{padding:12px 14px;display:flex;flex-direction:column;gap:2px}
+.sold-body span{color:var(--green);font-weight:700;font-size:14px}
+.thanks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;background:var(--green);color:#0b0b0b;border-radius:18px;padding:16px 20px;margin-bottom:18px}
+.thanks b{font-size:22px;font-weight:900;letter-spacing:3px}
+.thanks span{font-size:18px;font-weight:700}
+.thanks small{flex-basis:100%;font-size:15px}
+.checks{background:var(--card);border:1.5px solid var(--green);border-radius:16px;padding:14px 16px}
+.checks ul{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-wrap:wrap;gap:6px 18px;color:#d6d6d6}
+.acc{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:6px;color:#d6d6d6}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:20px}
+.sellbox{background:var(--card);border-radius:24px;padding:26px;display:flex;flex-direction:column;gap:12px;align-items:flex-start}
+.sellbox h2{font-size:30px}
+.sellbox p{margin:0;color:#cfcfcf}
+.page-title{font-size:clamp(30px,5vw,44px);line-height:1.05;margin:0}
+.steps{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+.steps li{background:var(--card);border-radius:18px;padding:16px;display:flex;gap:12px}
+.steps .num{flex:none;width:34px;height:34px;border-radius:50%;background:var(--green);color:#0b0b0b;font-weight:900;display:flex;align-items:center;justify-content:center}
+.steps p{margin:4px 0 0;color:var(--muted);font-size:14px}
+.stepper{list-style:none;margin:14px 0 6px;padding:0;display:flex;flex-wrap:wrap;gap:6px}
+.stepper li{font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;border:1px solid #333;color:var(--muted)}
+.stepper li.done{background:var(--green);border-color:var(--green);color:#0b0b0b}
+.next{margin:8px 0 12px;color:#e6e6e6}
+.note{background:#1d1d10;border:1px solid #4a4a1a;color:#f4e9a6;border-radius:14px;padding:12px 14px;margin:0 0 16px}
+.sub{font-size:18px;margin-top:8px;color:var(--green)}
+input.cb{min-height:auto;width:20px;height:20px;padding:0}
+.review{border:2px solid var(--green)}
+.acct-link.strong{color:var(--green)}
+/* Contrato imprimible */
+.contract{position:relative;background:#fff;color:#111;border-radius:12px;padding:40px clamp(18px,5vw,56px);font-size:14px;line-height:1.6;overflow:hidden}
+.contract h3{font-size:15px;margin:18px 0 6px;color:#111;font-weight:900}
+.contract p{margin:4px 0}
+.contract .clause{text-align:justify;margin:8px 0}
+.c-head{display:flex;align-items:center;gap:16px;border-bottom:2px solid #111;padding-bottom:12px;margin-bottom:14px}
+.c-head img{height:34px;filter:brightness(0)}
+.c-head b{display:block;font-size:16px;font-weight:900}
+.c-head span{font-size:12px;color:#555}
+.signs{display:grid;grid-template-columns:1fr 1fr;gap:40px;margin-top:60px}
+.signs div{display:flex;flex-direction:column;gap:6px;border-top:1px solid #111;padding-top:6px;font-size:13px}
+.draft-mark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:clamp(28px,6vw,64px);font-weight:900;color:rgba(200,0,0,.12);transform:rotate(-25deg);pointer-events:none;text-align:center}
+@media print{
+  body{background:#fff}
+  .top,.foot,.noprint,#toast,.skip{display:none!important}
+  .panel{padding:0}
+  .wrap{max-width:none;padding:0}
+  .contract{border-radius:0;padding:0}
+}
