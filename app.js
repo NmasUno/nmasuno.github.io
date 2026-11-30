@@ -10,6 +10,12 @@ const KINDS = { deportiva: 'Deportiva', naked: 'Naked', aventura: 'Aventura', cu
 const STATUS = { venta: 'En venta', reservada: 'Reservada', vendida: 'Vendida', borrador: 'Borrador (no se ve)' };
 const HKINDS = { ingreso: 'Ingresó al garage', service: 'Service', aceite: 'Cambio de aceite', cubiertas: 'Cubiertas', rodada: 'Rodada', reparacion: 'Reparación', otro: 'Otro' };
 const INSTAGRAM = 'https://www.instagram.com/_nmasuno';
+const REDES = [
+  { label: 'Instagram', url: INSTAGRAM, glyph: '\uF3F9' },
+  { label: 'YouTube', url: 'https://youtube.com/@nmasun1', glyph: '\uF42C' },
+  { label: 'TikTok', url: 'https://www.tiktok.com/@nmasun0', glyph: '\uF418' },
+];
+const ico = (glyph) => h('span', { class: 'ico', 'aria-hidden': 'true' }, glyph);
 
 // ---------- utilidades ----------
 function h(tag, attrs, ...kids) {
@@ -59,9 +65,27 @@ async function whatsapp() {
   return WHATSAPP;
 }
 function contactBtn(num, bike, cls = 'btn') {
-  if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, 'Consultar por Instagram');
+  if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico('\uF3F9'), 'Consultar por Instagram');
   const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''} del garage N+1` : 'Hola, quiero consultar por las motos del garage N+1';
-  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, 'Consultar por WhatsApp');
+  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, ico('\uF425'), 'Consultar por WhatsApp');
+}
+/** Busca un video de YouTube en el texto (youtu.be, watch?v=, shorts, live) */
+function youtubeId(text) {
+  const m = (text || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^\s]*&)?v=|shorts\/|live\/|embed\/))([A-Za-z0-9_-]{11})/);
+  return m ? m[1] : null;
+}
+const youtubeLink = (text) => ((text || '').match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/[^\s]+/) || [])[0] || null;
+/** Texto con los links convertidos en enlaces (sin HTML: seguro) */
+function linkify(text) {
+  const out = [];
+  let last = 0;
+  for (const m of text.matchAll(/https?:\/\/[^\s]+/g)) {
+    out.push(text.slice(last, m.index));
+    out.push(h('a', { href: m[0], target: '_blank', rel: 'noopener nofollow' }, m[0]));
+    last = m.index + m[0].length;
+  }
+  out.push(text.slice(last));
+  return out;
 }
 const setTitle = (t) => (document.title = t ? `${t} · Garage N+1` : 'Garage N+1 · Motos con historia');
 
@@ -99,6 +123,9 @@ async function viewHome(scrollTo) {
     vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'CONFIANZA'), h('h2', {}, 'Ya encontraron dueño'))),
       h('div', { class: 'sold-grid' }, vendidas.map((b) => h('div', { class: 'ph' }, b.photos[0] ? h('img', { src: b.photos[0], alt: `${b.brand} ${b.model} vendida`, loading: 'lazy' }) : bikeSvg(), h('b', {}, `${b.brand} ${b.model} · Vendida`)))))) : h('span', { id: 'vendidas' }),
+    h('section', { class: 'sec' }, h('div', { class: 'wrap' }, h('div', { class: 'redes' },
+      h('div', { class: 'redes-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'Seguinos en redes'), h('span', {}, 'Rodadas, videos de las motos y novedades del garage'))),
+      h('div', { class: 'redes-grid' }, REDES.map((r) => h('a', { href: r.url, target: '_blank', rel: 'noopener', 'aria-label': `${r.label} de N+1` }, ico(r.glyph), r.label)))))),
     h('section', { class: 'cta', id: 'contacto' }, h('div', { class: 'wrap' },
       h('div', {}, h('h2', {}, '¿Te gustó alguna?'), h('p', {}, 'Escribinos y te contamos todo sobre la moto. Te responde una persona del equipo N+1.')),
       contactBtn(num, null, 'btn dark'))),
@@ -149,8 +176,11 @@ async function viewBike(id) {
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
           h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')),
           st && Number(st.rides) > 0 ? h('div', { class: 'stat' }, h('b', {}, String(st.rides)), h('span', {}, 'rodadas con N+1')) : null),
-        b.description ? h('p', { class: 'desc' }, b.description) : null,
-        b.status !== 'vendida' ? h('div', { class: 'row' }, contactBtn(num, b)) : null)),
+        b.description ? h('p', { class: 'desc' }, linkify(b.description)) : null,
+        h('div', { class: 'row' },
+          b.status !== 'vendida' ? contactBtn(num, b) : null,
+          youtubeLink(b.description) ? h('a', { class: 'btn ghost', href: youtubeLink(b.description), target: '_blank', rel: 'noopener' }, ico('\uF42C'), 'Ver en YouTube') : null))),
+    youtubeId(b.description) ? h('div', { class: 'video' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${youtubeId(b.description)}?rel=0`, title: `Video de la ${b.brand} ${b.model}`, loading: 'lazy', allow: 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' })) : null,
     h('section', { class: 'hist', 'aria-labelledby': 'h-hist' },
       h('h2', { id: 'h-hist' }, 'La historia de la moto'),
       hist && hist.length ? h('ol', { class: 'tl' }, hist.map((x, i) => h('li', {},
@@ -328,7 +358,7 @@ async function viewEditor(id) {
     h('label', { for: 'f-price' }, 'Precio en guaraníes', f.price), h('label', { for: 'f-kind' }, 'Tipo', f.kind),
     h('label', { for: 'f-status' }, 'Estado', f.status),
     h('label', { for: 'f-link' }, 'Vincular con tu moto en la app (suma sus rodadas)', f.link),
-    h('label', { class: 'full', for: 'f-desc' }, 'Descripción', f.desc),
+    h('label', { class: 'full', for: 'f-desc' }, 'Descripción (si pegás el link del video de YouTube, se muestra el video en la ficha)', f.desc),
     h('div', { class: 'full' }, h('label', { for: 'f-files' }, 'Fotos (hasta 12; la primera es la portada)', fileIn), h('div', { style: 'margin-top:10px' }, photoWrap)),
     err,
     h('div', { class: 'full row' }, save, h('a', { class: 'btn ghost', href: '#/equipo' }, 'Volver'), id !== 'nueva' && b.status !== 'borrador' ? h('a', { class: 'btn ghost', href: `#/moto/${id}`, target: '_blank' }, 'Ver en la web') : null));
