@@ -792,6 +792,100 @@ async function viewContract(id) {
   window.scrollTo(0, 0);
 }
 
+
+// ---------- políticas legales (mismo texto que en la app: tabla legal_docs) ----------
+const LEGAL = [['terminos', 'Términos de servicio'], ['privacidad', 'Política de privacidad'], ['reembolso', 'Política de reembolso'], ['cookies', 'Política de cookies'], ['resenas', 'Política contra reseñas falsas']];
+function mdInline(str) {
+  return str.split(/(\*\*[^*]+\*\*)/g).filter(Boolean).map((p) => (p.startsWith('**') && p.endsWith('**') ? h('strong', {}, p.slice(2, -2)) : p));
+}
+/** Markdown simple y seguro (sin HTML): títulos, listas, sublistas, tablas y negrita */
+function renderMd(md) {
+  const out = [];
+  const lines = md.replace(/\r/g, '').split('\n');
+  let para = [];
+  let list = null;
+  const flush = () => {
+    if (para.length) out.push(h('p', {}, mdInline(para.join(' '))));
+    para = [];
+  };
+  const endList = () => { list = null; };
+  for (let i = 0; i < lines.length; i++) {
+    const raw = lines[i];
+    const line = raw.trim();
+    if (!line) { flush(); endList(); continue; }
+    if (line.startsWith('### ')) { flush(); endList(); out.push(h('h3', {}, mdInline(line.slice(4)))); continue; }
+    if (line.startsWith('## ')) { flush(); endList(); out.push(h('h2', {}, mdInline(line.slice(3)))); continue; }
+    if (line.startsWith('|')) {
+      flush(); endList();
+      const cells = (l) => l.trim().replace(/^\||\|$/g, '').split('|').map((c) => c.trim());
+      const head = cells(line);
+      const rows = [];
+      while (i + 1 < lines.length && lines[i + 1].trim().startsWith('|')) {
+        i++;
+        if (/^\|?\s*:?-{2,}/.test(lines[i].trim())) continue;
+        rows.push(cells(lines[i]));
+      }
+      out.push(h('div', { class: 'tscroll' }, h('table', { class: 'md-table' }, h('thead', {}, h('tr', {}, head.map((c) => h('th', {}, mdInline(c))))), h('tbody', {}, rows.map((r) => h('tr', {}, r.map((c) => h('td', {}, mdInline(c)))))))));
+      continue;
+    }
+    const li = /^(\s*)(?:[-*]|(\d+)\.)\s+(.*)$/.exec(raw);
+    if (li) {
+      flush();
+      const ordered = !!li[2];
+      const sub = li[1].length >= 2;
+      if (sub && list && list.lastElementChild) {
+        let inner = list.lastElementChild.querySelector('ul,ol');
+        if (!inner) { inner = h(ordered ? 'ol' : 'ul'); list.lastElementChild.append(inner); }
+        inner.append(h('li', {}, mdInline(li[3])));
+      } else {
+        if (!list || list.tagName !== (ordered ? 'OL' : 'UL')) { list = h(ordered ? 'ol' : 'ul'); out.push(list); }
+        list.append(h('li', {}, mdInline(li[3])));
+      }
+      continue;
+    }
+    endList();
+    para.push(line);
+  }
+  flush();
+  return out;
+}
+async function viewLegal(slug) {
+  const { data: doc } = await sb.from('legal_docs').select('slug,title,body,updated_at').eq('slug', slug).maybeSingle();
+  setTitle(doc?.title || 'Políticas');
+  $main.replaceChildren(h('div', { class: 'wrap panel legal' },
+    h('nav', { class: 'chips', 'aria-label': 'Políticas' }, LEGAL.map(([k, t]) => h('a', { class: 'chip', href: `#/legal/${k}`, 'aria-current': k === slug ? 'page' : null }, t))),
+    doc ? h('article', { class: 'box md' }, h('h1', { class: 'page-title' }, doc.title), renderMd(doc.body))
+      : h('div', { class: 'empty' }, h('h3', {}, 'No encontramos esa política'))));
+  window.scrollTo(0, 0);
+}
+async function legalBox() {
+  const { data: docs } = await sb.from('legal_docs').select('slug,title,body,version,updated_at').order('sort');
+  const pick = h('select', { id: 'lg-pick' }, (docs || []).map((d) => h('option', { value: d.slug }, d.title)));
+  const title = h('input', { id: 'lg-title', maxlength: 80 });
+  const body = h('textarea', { id: 'lg-body', maxlength: 40000, style: 'min-height:420px;font-family:ui-monospace,monospace;font-size:13px' });
+  const info = h('p', { class: 'muted full', style: 'margin:0' });
+  const load = () => {
+    const d = (docs || []).find((x) => x.slug === pick.value);
+    if (!d) return;
+    title.value = d.title; body.value = d.body;
+    info.textContent = `Versión ${d.version} · actualizada ${fecha(d.updated_at)}. Formato: "### " para títulos, "- " para listas, tablas con "|" y **negrita**.`;
+  };
+  pick.addEventListener('change', load);
+  load();
+  return h('form', { class: 'box form', id: 'p-legal', onsubmit: async (e) => {
+    e.preventDefault();
+    const { error } = await sb.from('legal_docs').update({ title: title.value.trim(), body: body.value }).eq('slug', pick.value);
+    if (error) return toast('No se pudo guardar');
+    toast('Política guardada: ya se ve en la app y en la web');
+    viewTeam();
+  } },
+    h('h2', { class: 'full' }, 'Políticas legales'),
+    h('p', { class: 'muted full', style: 'margin:0' }, 'Se muestran en la web y en la app (al registrarse y en Garage › Términos y políticas). Completá los datos entre corchetes, como [CORREO DE CONTACTO].'),
+    h('label', { for: 'lg-pick' }, 'Política', pick), h('label', { for: 'lg-title' }, 'Título', title),
+    info, h('label', { class: 'full', for: 'lg-body' }, 'Texto', body),
+    h('div', { class: 'full row' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar política'), h('a', { class: 'btn ghost', href: '#/legal/' + (pick.value || 'terminos') }, 'Ver en la web')));
+}
+
 // ---------- mis favoritas ----------
 async function viewFavs() {
   setTitle('Mis favoritas');
@@ -840,7 +934,7 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
@@ -849,7 +943,7 @@ async function viewTeam() {
     h('div', { class: 'box', id: 'p-vend' }, h('h2', {}, `Motos de vendedores (${all.filter((b) => b.owner_type === 'particular').length})`),
       all.some((b) => b.owner_type === 'particular') ? h('div', { class: 'list' }, all.filter((b) => b.owner_type === 'particular').map(row)) : h('p', { class: 'muted' }, 'Todavía no hay motos de vendedores.')),
   ];
-  if (isAdmin) sections.push(await textsBox(), teamBox(team));
+  if (isAdmin) sections.push(await textsBox(), await legalBox(), teamBox(team));
   else sections.push(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));
   $main.replaceChildren(h('div', { class: 'wrap panel' }, sections));
 }
@@ -966,6 +1060,7 @@ async function route() {
     else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/mis-motos/nueva', 'Entrá con tu cuenta de la app N+1 para publicar tu moto. ¿No tenés? Bajate la app y registrate gratis.');
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
+    else if (p[0] === 'legal') await viewLegal(p[1] || 'terminos');
     else await viewHome(anchor);
   } catch (e) {
     console.error(e);
