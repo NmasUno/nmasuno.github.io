@@ -226,13 +226,16 @@ async function viewHome(scrollTo) {
   const enVenta = all.filter((b) => b.status !== 'vendida').sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
   const vendidas = all.filter((b) => b.status === 'vendida').slice(0, 8);
   const kinds = ['todas', ...new Set(enVenta.map((b) => b.kind))];
-  const grid = h('div', { class: 'grid' });
+  // Dos vitrinas: las motos propias de N+1 y las de vendedores (verificadas por N+1)
+  const gridN1 = h('div', { class: 'grid' });
+  const gridPart = h('div', { class: 'grid' });
   const pintar = () => {
-    grid.replaceChildren();
-    const lista = enVenta.filter((b) => filtro === 'todas' || b.kind === filtro);
-    if (error) grid.append(h('div', { class: 'empty' }, h('h3', {}, 'No pudimos cargar las motos'), 'Revisá tu conexión y recargá la página.'));
-    else if (!lista.length) grid.append(h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, nuevas motos'), 'El equipo de N+1 está preparando el garage. ¿Querés vender la tuya? ', h('a', { href: '#/vender' }, 'Publicala con N+1'), '.'));
-    for (const b of lista) grid.append(card(b));
+    const pasa = (b) => filtro === 'todas' || b.kind === filtro;
+    const n1 = enVenta.filter((b) => b.owner_type !== 'particular' && pasa(b));
+    const part = enVenta.filter((b) => b.owner_type === 'particular' && pasa(b));
+    gridN1.replaceChildren(...(error ? [h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', {}, 'No pudimos cargar las motos'), 'Revisá tu conexión y recargá la página.')]
+      : n1.length ? n1.map(card) : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, las motos de N+1'), 'El garage N+1 va a publicar acá sus motos propias.')]));
+    gridPart.replaceChildren(...(error ? [] : part.length ? part.map(card) : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Todavía no hay motos de vendedores'), '¿Querés vender la tuya? ', h('a', { href: '#/vender' }, 'Publicala con N+1'), '.')]));
   };
   const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo' },
     kinds.length > 2 ? kinds.map((k) => h('button', { class: 'chip', 'aria-pressed': String(filtro === k), onclick: (e) => { filtro = k; chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === e.currentTarget))); pintar(); } }, k === 'todas' ? 'Todas' : KINDS[k])) : null);
@@ -245,8 +248,12 @@ async function viewHome(scrollTo) {
       h('p', {}, S.hero_texto),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/#motos' }, 'Ver motos en venta'), h('a', { class: 'btn ghost', href: '#/vender' }, 'Vender mi moto')))),
     h('section', { class: 'sec', id: 'motos' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'EN VENTA AHORA'), h('h2', {}, 'El garage')), chips),
-      grid)),
+      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DEL GARAGE N+1'), h('h2', {}, 'Motos de N+1')), chips),
+      gridN1)),
+    h('section', { class: 'sec', id: 'vendedores' }, h('div', { class: 'wrap' },
+      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DE LA COMUNIDAD · VERIFICADAS POR N+1'), h('h2', {}, 'Motos de vendedores')),
+        h('a', { class: 'btn small ghost', href: '#/vender' }, 'Vender la mía')),
+      gridPart)),
     vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'GRACIAS POR CONFIAR EN N+1'), h('h2', {}, 'Ya encontraron dueño'))),
       h('div', { class: 'sold-grid' }, vendidas.map(soldCard)))) : h('span', { id: 'vendidas' }),
@@ -833,12 +840,14 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-motos', 'Todas las motos'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
-    h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Todas las motos (${all.length})`),
-      all.length ? h('div', { class: 'list' }, all.map(row)) : h('p', { class: 'muted' }, 'Todavía no hay motos.')),
+    h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular').length})`),
+      all.some((b) => b.owner_type !== 'particular') ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular').map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
+    h('div', { class: 'box', id: 'p-vend' }, h('h2', {}, `Motos de vendedores (${all.filter((b) => b.owner_type === 'particular').length})`),
+      all.some((b) => b.owner_type === 'particular') ? h('div', { class: 'list' }, all.filter((b) => b.owner_type === 'particular').map(row)) : h('p', { class: 'muted' }, 'Todavía no hay motos de vendedores.')),
   ];
   if (isAdmin) sections.push(await textsBox(), teamBox(team));
   else sections.push(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));

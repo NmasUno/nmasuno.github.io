@@ -271,3 +271,5 @@ input.cb{min-height:auto;width:20px;height:20px;padding:0}
   .wrap{max-width:none;padding:0}
   .contract{border-radius:0;padding:0}
 }
+
+.empty.slim{padding:26px 20px}
