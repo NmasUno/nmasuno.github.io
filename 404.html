@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Abrir en Beyond Roads · N+1</title>
+<meta name="theme-color" content="#0b0b0b">
+<link rel="icon" href="/icon.png">
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;min-height:100vh;background:#0b0b0b;color:#f2f2f2;font:16px/1.5 Roboto,system-ui,sans-serif;display:flex;align-items:center;justify-content:center;padding:24px;text-align:center}
+  main{max-width:420px;width:100%;display:flex;flex-direction:column;align-items:center;gap:18px}
+  img{width:150px;height:auto}
+  h1{margin:0;font-size:26px;font-weight:900;letter-spacing:-.5px}
+  p{margin:0;color:#bdbdbd}
+  .code{font-size:30px;font-weight:900;letter-spacing:5px;color:#3DFB05;background:#151515;border-radius:14px;padding:10px 18px}
+  a.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:56px;border-radius:999px;background:#3DFB05;color:#0b0b0b;font-weight:900;font-size:18px;text-decoration:none}
+  a.ghost{background:transparent;color:#f2f2f2;border:1.5px solid #3a3a3a;font-size:15px;min-height:48px}
+  small{color:#8a8a8a;font-size:13px}
+</style>
+</head>
+<body>
+<main id="m">
+  <img src="/logo.png" alt="N+1">
+  <h1 id="t">Abriendo Beyond Roads…</h1>
+</main>
+<script>
+  // GitHub Pages muestra esta página para cualquier dirección que no existe.
+  // Si es un enlace de la app (/unirse/CODIGO o /evento-qr/CODIGO) abre la app; si no, vuelve a la web.
+  (function () {
+    var m = location.pathname.match(/^\/(unirse|evento-qr)\/([A-Za-z0-9]{6,8})\/?$/);
+    if (!m) { location.replace('/'); return; }
+    var kind = m[1], code = m[2].toUpperCase();
+    var path = kind + '/' + code;
+    var app = 'beyondroads://' + path;
+    var isAndroid = /Android/i.test(navigator.userAgent);
+    var fallback = location.origin + location.pathname + '?abierto=1';
+    // En Android el "intent" abre la app directo; si no está instalada vuelve a esta página con los botones
+    var href = isAndroid
+      ? 'intent://' + path + '#Intent;scheme=beyondroads;package=com.tuempresa.beyondroads;S.browser_fallback_url=' + encodeURIComponent(fallback) + ';end'
+      : app;
+    var what = kind === 'unirse' ? 'Te invitaron a un grupo' : 'Te invitaron a un evento';
+    var main = document.getElementById('m');
+    main.innerHTML = '';
+    function el(tag, attrs, text) { var e = document.createElement(tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; main.appendChild(e); return e; }
+    el('img', { src: '/logo.png', alt: 'N+1' });
+    el('h1', {}, what + ' en Beyond Roads');
+    el('p', {}, 'Tocá el botón para abrirlo en la app.');
+    el('a', { class: 'btn', href: href }, 'Abrir en Beyond Roads');
+    el('p', {}, 'Si no se abre, entrá a la app y escribí este código:');
+    el('div', { class: 'code' }, code);
+    el('small', {}, '¿Todavía no tenés la app? Pedile el link de descarga a quien te invitó.');
+    el('a', { class: 'btn ghost', href: '/' }, 'Ver la web del Garage N+1');
+    document.title = what + ' · Beyond Roads';
+    // Primer intento automático (algunos navegadores, como el de WhatsApp, piden tocar el botón)
+    if (!/abierto=1/.test(location.search)) setTimeout(function () { location.href = href; }, 300);
+  })();
+</script>
+</body>
+</html>
