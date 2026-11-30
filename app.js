@@ -104,6 +104,58 @@ function linkify(text) {
 }
 const setTitle = (t) => (document.title = t ? `${t} · Garage N+1` : 'Garage N+1 · Motos con historia');
 
+// ---------- cuenta (cualquiera con cuenta de la app puede entrar) ----------
+const ACC = { session: null, role: 'anon', name: '', favs: new Set() };
+async function loadAccount() {
+  const { data: { session } } = await sb.auth.getSession();
+  ACC.session = session;
+  ACC.role = 'anon';
+  ACC.name = '';
+  ACC.favs = new Set();
+  if (session) {
+    const [{ data: role }, { data: prof }, { data: favs }] = await Promise.all([
+      sb.rpc('garage_my_role'),
+      sb.from('profiles').select('name').eq('id', session.user.id).maybeSingle(),
+      sb.from('garage_favorites').select('garage_bike_id'),
+    ]);
+    ACC.role = role || 'visitante';
+    ACC.name = (prof?.name || session.user.email || '').split(' ')[0];
+    for (const f of favs || []) ACC.favs.add(f.garage_bike_id);
+  }
+  renderAccount();
+}
+function renderAccount() {
+  const slot = document.getElementById('acct');
+  if (!slot) return;
+  if (!ACC.session) return slot.replaceChildren(h('a', { class: 'btn small', href: '#/entrar' }, 'Entrar'));
+  const team = ACC.role === 'admin' || ACC.role === 'equipo';
+  slot.replaceChildren(
+    h('a', { href: '#/favoritas', class: 'acct-link' }, h('span', { class: 'heart', 'aria-hidden': 'true' }, '♥'), ' Favoritas', ACC.favs.size ? ` (${ACC.favs.size})` : ''),
+    team ? h('a', { href: '#/equipo', class: 'acct-link' }, ACC.role === 'admin' ? 'Panel admin' : 'Panel') : null,
+    h('span', { class: 'acct-name' }, `Hola, ${ACC.name}`),
+    h('button', { class: 'btn small ghost', onclick: logout }, 'Salir'));
+}
+async function toggleFav(b, btn) {
+  if (!ACC.session) {
+    toast('Entrá con tu cuenta de la app para guardar favoritas');
+    location.hash = '#/entrar';
+    return;
+  }
+  const on = ACC.favs.has(b.id);
+  const { error } = on
+    ? await sb.from('garage_favorites').delete().eq('garage_bike_id', b.id).eq('user_id', ACC.session.user.id)
+    : await sb.from('garage_favorites').insert({ garage_bike_id: b.id });
+  if (error) return toast('No se pudo guardar');
+  on ? ACC.favs.delete(b.id) : ACC.favs.add(b.id);
+  if (btn) btn.setAttribute('aria-pressed', String(!on));
+  toast(on ? 'Quitada de tus favoritas' : 'Guardada en tus favoritas');
+  renderAccount();
+}
+const favBtn = (b) => {
+  const btn = h('button', { class: 'fav', type: 'button', 'aria-pressed': String(ACC.favs.has(b.id)), 'aria-label': `Guardar ${b.brand} ${b.model} en favoritas`, onclick: () => toggleFav(b, btn) }, '♥');
+  return btn;
+};
+
 // ---------- inicio ----------
 let filtro = 'todas';
 async function viewHome(scrollTo) {
@@ -151,6 +203,9 @@ async function viewHome(scrollTo) {
   else window.scrollTo(0, 0);
 }
 function card(b) {
+  return h('div', { class: 'cardwrap' }, cardLink(b), favBtn(b));
+}
+function cardLink(b) {
   return h('a', { class: 'card', href: `#/moto/${b.id}`, 'aria-label': `${b.brand} ${b.model}, ver historia y precio` },
     photoBox(b.photos[0], `${b.brand} ${b.model}`, statusBadge(b.status)),
     h('div', { class: 'cbody' },
@@ -196,6 +251,7 @@ async function viewBike(id) {
         b.description ? h('p', { class: 'desc' }, linkify(b.description)) : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? contactBtn(num, b) : null,
+          (() => { const f = favBtn(b); f.classList.add('inline'); return f; })(),
           youtubeLink(b.description) ? h('a', { class: 'btn ghost', href: youtubeLink(b.description), target: '_blank', rel: 'noopener' }, ico('\uF42C'), 'Ver en YouTube') : null))),
     youtubeId(b.description) ? h('div', { class: 'video' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${youtubeId(b.description)}?rel=0`, title: `Video de la ${b.brand} ${b.model}`, loading: 'lazy', allow: 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' })) : null,
     h('section', { class: 'hist', 'aria-labelledby': 'h-hist' },
@@ -218,9 +274,9 @@ async function viewTeam() {
   const mine = (team || []).find((t) => t.user_id === ME.id);
   if (!mine) {
     $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box' },
-      h('h2', {}, 'Tu cuenta todavía no está en el equipo'),
-      h('p', { class: 'muted' }, `Entraste como ${ME.email}. Pedile a un administrador del garage que te sume con este correo.`),
-      h('button', { class: 'btn ghost small', onclick: logout }, 'Cerrar sesión'))));
+      h('h2', {}, 'Este panel es solo para el equipo del garage'),
+      h('p', { class: 'muted' }, `Entraste como ${ME.email}. Podés guardar motos en tus favoritas. Si sos del equipo, pedile a un administrador que te sume con este correo.`),
+      h('div', { class: 'row' }, h('a', { class: 'btn small', href: '#/' }, 'Ver motos'), h('a', { class: 'btn small ghost', href: '#/favoritas' }, 'Mis favoritas')))));
     return;
   }
   const { data: bikes } = await sb.from('garage_bikes').select('id,brand,model,year,price_gs,status,photos,updated_at').order('updated_at', { ascending: false });
@@ -261,7 +317,7 @@ async function deleteBike(b) {
   if (location.hash.startsWith('#/equipo/moto/')) location.hash = '#/equipo';
   else viewTeam();
 }
-function loginForm() {
+function loginForm(next = '#/equipo') {
   const err = h('p', { class: 'err', role: 'alert' });
   const email = h('input', { type: 'email', required: true, autocomplete: 'email', id: 'l-email' });
   const pass = h('input', { type: 'password', required: true, autocomplete: 'current-password', id: 'l-pass' });
@@ -272,11 +328,13 @@ function loginForm() {
     btn.setAttribute('aria-busy', 'true');
     const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
     btn.removeAttribute('aria-busy');
-    if (error) err.textContent = error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar. Probá de nuevo.';
-    else viewTeam();
+    if (error) return (err.textContent = error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar. Probá de nuevo.');
+    await loadAccount();
+    toast(`¡Hola, ${ACC.name}!`);
+    if (location.hash === next) route(); else location.hash = next;
   } },
-    h('h2', { class: 'full' }, 'Entrar al panel'),
-    h('p', { class: 'muted full', style: 'margin:0' }, 'Usá el mismo correo y contraseña de la app N+1.'),
+    h('h2', { class: 'full' }, 'Entrar con tu cuenta N+1'),
+    h('p', { class: 'muted full', style: 'margin:0' }, 'Usá el mismo correo y contraseña de la app N+1. ¿No tenés cuenta? Bajate la app y registrate.'),
     h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
     h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
     err, h('div', { class: 'full' }, btn));
@@ -284,6 +342,7 @@ function loginForm() {
 }
 async function logout() {
   await sb.auth.signOut();
+  await loadAccount();
   location.hash = '#/';
 }
 async function textsBox() {
@@ -326,6 +385,7 @@ async function textsBox() {
 }
 function teamBox(team) {
   const email = h('input', { type: 'email', id: 't-email', placeholder: 'correo@ejemplo.com' });
+  const asAdmin = h('input', { type: 'checkbox', id: 't-admin', style: 'min-height:auto;width:20px;height:20px' });
   return h('div', { class: 'box', id: 'p-equipo' }, h('h2', {}, 'Equipo'),
     h('p', { class: 'muted', style: 'margin:0 0 12px' }, 'Todos cargan y editan motos. Los administradores además borran motos, cambian los textos de la web y manejan el equipo.'),
     h('div', { class: 'list' }, (team || []).map((t) => h('div', { class: 'item wrapit' },
@@ -342,12 +402,14 @@ function teamBox(team) {
       } }, 'Quitar') : null))),
     h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
       e.preventDefault();
-      const { data, error } = await sb.rpc('garage_team_add', { p_email: email.value });
+      const { data, error } = await sb.rpc('garage_team_add', { p_email: email.value, p_admin: asAdmin.checked });
       if (error) return toast('No se pudo sumar');
       if (data === 'no_account') return toast('Ese correo no tiene cuenta en la app N+1. Que se registre primero.');
       toast('Sumado al equipo');
       viewTeam();
-    } }, h('label', { for: 't-email' }, 'Sumar por el correo de su cuenta en la app', email), h('div', { style: 'align-self:end' }, h('button', { class: 'btn small', type: 'submit' }, 'Sumar'))));
+    } }, h('label', { for: 't-email' }, 'Sumar por el correo de su cuenta en la app', email),
+      h('label', { for: 't-admin', class: 'check' }, asAdmin, 'Sumar como administrador'),
+      h('div', { class: 'full' }, h('button', { class: 'btn small', type: 'submit' }, 'Sumar al equipo'))));
 }
 
 // ---------- cargar / editar moto ----------
@@ -495,6 +557,18 @@ function shrink(file) {
   });
 }
 
+// ---------- mis favoritas ----------
+async function viewFavs() {
+  setTitle('Mis favoritas');
+  if (!ACC.session) return loginForm('#/favoritas');
+  const { data: favs } = await sb.from('garage_favorites').select('garage_bike_id, garage_bikes(id,brand,model,year,km,price_gs,kind,photos,status)').order('created_at', { ascending: false });
+  const bikes = (favs || []).map((f) => f.garage_bikes).filter(Boolean);
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', {}, h('span', { class: 'kicker' }, 'TU CUENTA'), h('h2', { style: 'font-size:34px' }, 'Mis favoritas')),
+    bikes.length ? h('div', { class: 'grid' }, bikes.map(card))
+      : h('div', { class: 'empty' }, h('h3', {}, 'Todavía no guardaste motos'), 'Tocá el corazón de una moto para tenerla a mano.')));
+}
+
 // ---------- rutas ----------
 async function route() {
   const hash = location.hash || '#/';
@@ -504,6 +578,8 @@ async function route() {
     if (p[0] === 'moto' && p[1]) await viewBike(p[1]);
     else if (p[0] === 'equipo' && p[1] === 'moto' && p[2]) await viewEditor(p[2]);
     else if (p[0] === 'equipo') await viewTeam();
+    else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
+    else if (p[0] === 'favoritas') await viewFavs();
     else await viewHome(anchor);
   } catch (e) {
     console.error(e);
@@ -528,4 +604,4 @@ async function route() {
   el.focus();
 })();
 window.addEventListener('hashchange', route);
-route();
+loadAccount().finally(route);
