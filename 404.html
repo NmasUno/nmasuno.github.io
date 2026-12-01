@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Abrir en Beyond Roads · N+1</title>
+<title>Abrir en la app N+1</title>
 <meta name="theme-color" content="#0b0b0b">
 <link rel="icon" href="/icon.png">
 <style>
@@ -22,7 +22,7 @@
 <body>
 <main id="m">
   <img src="/logo.png" alt="N+1">
-  <h1 id="t">Abriendo Beyond Roads…</h1>
+  <h1 id="t">Abriendo la app N+1…</h1>
 </main>
 <script>
   // GitHub Pages muestra esta página para cualquier dirección que no existe.
@@ -47,14 +47,14 @@
     main.innerHTML = '';
     function el(tag, attrs, text) { var e = document.createElement(tag); for (var k in attrs) e.setAttribute(k, attrs[k]); if (text) e.textContent = text; main.appendChild(e); return e; }
     el('img', { src: '/logo.png', alt: 'N+1' });
-    el('h1', {}, what + ' en Beyond Roads');
+    el('h1', {}, what + ' en la app N+1');
     el('p', {}, 'Tocá el botón para abrirlo en la app.');
-    el('a', { class: 'btn', href: href }, 'Abrir en Beyond Roads');
+    el('a', { class: 'btn', href: href }, 'Abrir en la app N+1');
     el('p', {}, 'Si no se abre, entrá a la app y escribí este código:');
     el('div', { class: 'code' }, code);
     el('small', {}, '¿Todavía no tenés la app? Pedile el link de descarga a quien te invitó.');
     el('a', { class: 'btn ghost', href: '/' }, 'Ver la web del Garage N+1');
-    document.title = what + ' · Beyond Roads';
+    document.title = what + ' · N+1';
     // Primer intento automático (algunos navegadores, como el de WhatsApp, piden tocar el botón)
     if (!/abierto=1/.test(location.search)) setTimeout(function () { location.href = href; }, 300);
   })();

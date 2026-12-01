@@ -1,7 +1,7 @@
 /* Garage N+1 — marketplace de motos.
    N+1 publica sus motos y particulares venden las suyas con un proceso: datos y fotos →
    documentación privada → revisión del equipo → contrato firmado → publicada.
-   Usa la misma base de datos (Supabase) que la app Beyond Roads. */
+   Usa la misma base de datos (Supabase) que la app N+1. */
 'use strict';
 
 const SUPABASE_URL = 'https://mbzmrmpkrodlpebngvte.supabase.co';
@@ -467,7 +467,7 @@ async function viewBike(id) {
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
           services > 0 ? h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')) : null,
           st && Number(st.rides) > 0 ? h('div', { class: 'stat' }, h('b', {}, String(st.rides)), h('span', {}, 'rodadas con N+1')) : null),
-        st && Number(st.km) > 0 ? h('div', { class: 'br-km' }, h('img', { src: 'icon.png', alt: '' }), h('div', {}, h('b', {}, `Esta moto rodó ${Number(st.km).toLocaleString('es-PY')} km con Beyond Roads`), h('span', {}, 'Kilómetros reales registrados por su dueño con la app de la comunidad N+1.'))) : null,
+        st && Number(st.km) > 0 ? h('div', { class: 'br-km' }, h('img', { src: 'icon.png', alt: '' }), h('div', {}, h('b', {}, `Esta moto rodó ${Number(st.km).toLocaleString('es-PY')} km con la app N+1`), h('span', {}, 'Kilómetros reales registrados por su dueño con la app de la comunidad N+1.'))) : null,
         verified.length ? h('div', { class: 'checks', 'aria-label': 'Documentación verificada por N+1' },
           h('b', {}, 'Documentación verificada por N+1'),
           h('ul', {}, verified.filter((k) => k !== 'contrato_firmado').map((k) => h('li', {}, '✓ ' + DOCS[k])), verified.includes('contrato_firmado') ? h('li', {}, '✓ Publicación con contrato firmado') : null)) : null,
@@ -558,7 +558,7 @@ async function viewMyBikes() {
         h('ol', { class: 'stepper' }, SELLER_STEPS.map(([t, ok]) => h('li', { class: ok(b, d) ? 'done' : '' }, t))),
         h('p', { class: 'next' }, nextStepText(b, d)),
         PUBLIC.includes(b.status) ? h('p', { class: 'muted small' }, 'Estadísticas: ' + statsLine(statOf(b.id))) : null,
-        b.bike_id ? h('p', { class: 'muted small' }, 'Publicada desde la app Beyond Roads: los kilómetros que rodaste se muestran en la ficha.') : null,
+        b.bike_id ? h('p', { class: 'muted small' }, 'Publicada desde la app N+1: los kilómetros que rodaste se muestran en la ficha.') : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? h('a', { class: 'btn small', href: `#/mis-motos/${b.id}` }, 'Editar y documentos') : null,
           ['contrato', 'venta', 'reservada', 'vendida'].includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/contrato/${b.id}` }, 'Ver contrato') : null,
