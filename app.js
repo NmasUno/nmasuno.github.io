@@ -251,7 +251,7 @@ function loginForm(next = location.hash || '#/', why = '', mode = 'login') {
   const pass = h('input', { type: 'password', required: true, minlength: mode === 'signup' ? 8 : null, autocomplete: mode === 'signup' ? 'new-password' : 'current-password', id: 'l-pass' });
   if (mode === 'login') {
     const btn = h('button', { class: 'btn', type: 'submit' }, 'Entrar');
-    const form = h('form', { class: 'box form', style: 'max-width:480px', onsubmit: async (e) => {
+    const form = h('form', { class: 'box form', style: 'max-width:480px;margin:0 auto;width:100%', onsubmit: async (e) => {
       e.preventDefault();
       err.textContent = '';
       busy(btn, true);
@@ -274,7 +274,7 @@ function loginForm(next = location.hash || '#/', why = '', mode = 'login') {
   const doc = h('input', { id: 'r-doc', required: true, minlength: 4, maxlength: 20, inputmode: 'numeric', placeholder: 'Ej.: 4567890' });
   const phone = h('input', { id: 'r-phone', type: 'tel', maxlength: 30, autocomplete: 'tel', placeholder: '0981 123 456' });
   const btn = h('button', { class: 'btn', type: 'submit' }, 'Crear mi cuenta');
-  const form = h('form', { class: 'box form', style: 'max-width:560px', onsubmit: async (e) => {
+  const form = h('form', { class: 'box form', style: 'max-width:560px;margin:0 auto;width:100%', onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
     if (!document.getElementById('r-terms').checked) return (err.textContent = 'Para crear la cuenta tenés que aceptar los Términos y la Política de privacidad.');
@@ -292,7 +292,7 @@ function loginForm(next = location.hash || '#/', why = '', mode = 'login') {
       location.hash = '#/vendedor';
       return;
     }
-    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box', style: 'max-width:560px' },
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box', style: 'max-width:560px;margin:0 auto' },
       h('h2', {}, 'Revisá tu correo'),
       h('p', {}, `Te mandamos un enlace a ${email.value.trim()} para confirmar tu cuenta. Tocalo y después entrá con tu correo y contraseña.`),
       h('p', { class: 'muted' }, 'Si no lo ves en unos minutos, mirá en la carpeta de spam o promociones.'),
