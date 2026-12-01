@@ -236,29 +236,198 @@ const favBtn = (b, extra = '') => {
   const btn = h('button', { class: 'fav ' + extra, type: 'button', 'aria-pressed': String(ACC.favs.has(b.id)), 'aria-label': `Guardar ${b.brand} ${b.model} en favoritas`, onclick: () => toggleFav(b, btn) }, '♥');
   return btn;
 };
-function loginForm(next = location.hash || '#/', why = '') {
-  setTitle('Entrar');
-  const err = h('p', { class: 'err', role: 'alert' });
-  const email = h('input', { type: 'email', required: true, autocomplete: 'email', id: 'l-email' });
-  const pass = h('input', { type: 'password', required: true, autocomplete: 'current-password', id: 'l-pass' });
-  const btn = h('button', { class: 'btn', type: 'submit' }, 'Entrar');
-  const form = h('form', { class: 'box form', style: 'max-width:460px', onsubmit: async (e) => {
+const TERMS_VERSION = '2026-12-01';
+const policiesCheck = (id) => h('label', { class: 'full check', for: id },
+  h('input', { type: 'checkbox', id, class: 'cb', required: true }),
+  h('span', {}, 'Leí y acepto los ', h('a', { href: '#/legal/terminos', target: '_blank', rel: 'noopener' }, 'Términos de servicio'), ' y la ', h('a', { href: '#/legal/privacidad', target: '_blank', rel: 'noopener' }, 'Política de privacidad'), ' de N+1.'));
+const cleanDoc = (v) => v.replace(/[^0-9A-Za-z]/g, '').slice(0, 20);
+function loginForm(next = location.hash || '#/', why = '', mode = 'login') {
+  setTitle(mode === 'signup' ? 'Crear cuenta' : 'Entrar');
+  const err = h('p', { class: 'err full', role: 'alert' });
+  const tabs = h('div', { class: 'full tabs', role: 'tablist' },
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'login'), onclick: () => loginForm(next, why, 'login') }, 'Entrar'),
+    h('button', { type: 'button', role: 'tab', 'aria-selected': String(mode === 'signup'), onclick: () => loginForm(next, why, 'signup') }, 'Crear cuenta'));
+  const email = h('input', { type: 'email', required: true, autocomplete: 'email', id: 'l-email', maxlength: 120 });
+  const pass = h('input', { type: 'password', required: true, minlength: mode === 'signup' ? 8 : null, autocomplete: mode === 'signup' ? 'new-password' : 'current-password', id: 'l-pass' });
+  if (mode === 'login') {
+    const btn = h('button', { class: 'btn', type: 'submit' }, 'Entrar');
+    const form = h('form', { class: 'box form', style: 'max-width:480px', onsubmit: async (e) => {
+      e.preventDefault();
+      err.textContent = '';
+      busy(btn, true);
+      const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+      busy(btn, false);
+      if (error) return (err.textContent = /confirm/i.test(error.message) ? 'Todavía no confirmaste tu correo. Revisá tu bandeja de entrada (y el spam).' : error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar. Probá de nuevo.');
+      await loadAccount();
+      toast(`¡Hola, ${ACC.name}!`);
+      if (location.hash === next) route(); else location.hash = next;
+    } },
+      h('h2', { class: 'full' }, 'Entrá a tu cuenta N+1'), tabs,
+      h('p', { class: 'muted full', style: 'margin:0' }, why || 'Es la misma cuenta de la app N+1. ¿Todavía no tenés? Tocá "Crear cuenta".'),
+      h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
+      h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
+      err, h('div', { class: 'full' }, btn));
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, form));
+    return;
+  }
+  const name = h('input', { id: 'r-name', required: true, minlength: 3, maxlength: 120, autocomplete: 'name', placeholder: 'Como figura en tu cédula' });
+  const doc = h('input', { id: 'r-doc', required: true, minlength: 4, maxlength: 20, inputmode: 'numeric', placeholder: 'Ej.: 4567890' });
+  const phone = h('input', { id: 'r-phone', type: 'tel', maxlength: 30, autocomplete: 'tel', placeholder: '0981 123 456' });
+  const btn = h('button', { class: 'btn', type: 'submit' }, 'Crear mi cuenta');
+  const form = h('form', { class: 'box form', style: 'max-width:560px', onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
+    if (!document.getElementById('r-terms').checked) return (err.textContent = 'Para crear la cuenta tenés que aceptar los Términos y la Política de privacidad.');
+    if (cleanDoc(doc.value).length < 4) return (err.textContent = 'Revisá el número de cédula.');
     busy(btn, true);
-    const { error } = await sb.auth.signInWithPassword({ email: email.value.trim(), password: pass.value });
+    const { data, error } = await sb.auth.signUp({ email: email.value.trim(), password: pass.value, options: {
+      emailRedirectTo: `${location.origin}/#/vendedor`,
+      data: { name: name.value.trim(), doc_number: cleanDoc(doc.value), phone: phone.value.trim(), garage_terms: TERMS_VERSION },
+    } });
     busy(btn, false);
-    if (error) return (err.textContent = error.message.includes('Invalid') ? 'Correo o contraseña incorrectos.' : 'No se pudo entrar. Probá de nuevo.');
-    await loadAccount();
-    toast(`¡Hola, ${ACC.name}!`);
-    if (location.hash === next) route(); else location.hash = next;
+    if (error) return (err.textContent = /registered|exists/i.test(error.message) ? 'Ese correo ya tiene cuenta. Tocá "Entrar".' : /password/i.test(error.message) ? 'La contraseña tiene que tener al menos 8 caracteres.' : 'No se pudo crear la cuenta. Probá de nuevo.');
+    if (data.session) {
+      await loadAccount();
+      toast('¡Cuenta creada!');
+      location.hash = '#/vendedor';
+      return;
+    }
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box', style: 'max-width:560px' },
+      h('h2', {}, 'Revisá tu correo'),
+      h('p', {}, `Te mandamos un enlace a ${email.value.trim()} para confirmar tu cuenta. Tocalo y después entrá con tu correo y contraseña.`),
+      h('p', { class: 'muted' }, 'Si no lo ves en unos minutos, mirá en la carpeta de spam o promociones.'),
+      h('a', { class: 'btn', href: '#/entrar-vender' }, 'Ir a entrar'))));
+    window.scrollTo(0, 0);
   } },
-    h('h2', { class: 'full' }, 'Entrar con tu cuenta N+1'),
-    h('p', { class: 'muted full', style: 'margin:0' }, why || 'Usá el mismo correo y contraseña de la app N+1. ¿No tenés cuenta? Bajate la app y registrate.'),
+    h('h2', { class: 'full' }, 'Creá tu cuenta N+1'), tabs,
+    h('p', { class: 'muted full', style: 'margin:0' }, why || 'Con esta cuenta podés vender tu moto en el garage y usar la app N+1. Tus datos se usan para el contrato y para verificar tu identidad.'),
+    h('label', { class: 'full', for: 'r-name' }, 'Nombre y apellido', name),
+    h('label', { for: 'r-doc' }, 'Cédula de identidad N°', doc),
+    h('label', { for: 'r-phone' }, 'Teléfono (opcional)', phone),
     h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
-    h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
+    h('label', { class: 'full', for: 'l-pass' }, 'Contraseña (mínimo 8 caracteres)', pass),
+    policiesCheck('r-terms'),
     err, h('div', { class: 'full' }, btn));
   $main.replaceChildren(h('div', { class: 'wrap panel' }, form));
+}
+
+// ---------- verificación de identidad del vendedor ----------
+const ID_STATUS = { pendiente: 'Falta completar', enviada: 'En revisión por el equipo', aprobada: 'Identidad verificada', rechazada: 'Hay que corregir algo' };
+const ID_PARTS = [
+  ['id_front', 'Cédula: frente', 'Foto nítida del frente, con los 4 bordes visibles y sin reflejos.'],
+  ['id_back', 'Cédula: dorso', 'Foto nítida del dorso, con los 4 bordes visibles.'],
+  ['selfie', 'Selfie con tu cédula', 'Tu cara y la cédula (del lado de la foto) juntas en la misma imagen, bien iluminadas.'],
+];
+async function mySeller() {
+  if (!ACC.session) return null;
+  const { data } = await sb.from('garage_sellers').select('*').eq('user_id', ACC.session.user.id).maybeSingle();
+  return data;
+}
+const sellerReady = (sr) => !!sr && ['enviada', 'aprobada'].includes(sr.status);
+const idBadge = (st) => h('span', { class: 'idst ' + (st || 'pendiente') }, ID_STATUS[st || 'pendiente']);
+async function signedImg(path, alt) {
+  if (!path) return h('div', { class: 'idph empty' }, 'Sin foto');
+  const { data } = await sb.storage.from('garage-id').createSignedUrl(path, 300);
+  return data ? h('a', { href: data.signedUrl, target: '_blank', rel: 'noopener', class: 'idph' }, h('img', { src: data.signedUrl, alt })) : h('div', { class: 'idph empty' }, 'No se pudo cargar');
+}
+async function viewVerify() {
+  setTitle('Verificación de vendedor');
+  if (!ACC.session) return loginForm('#/vendedor', 'Para vender tu moto, creá tu cuenta o entrá con la que ya tenés.', 'signup');
+  const uid = ACC.session.user.id;
+  const sr = await mySeller();
+  const err = h('p', { class: 'err full', role: 'alert' });
+  const name = h('input', { id: 'v-name', required: true, minlength: 3, maxlength: 120, value: sr?.full_name || ACC.fullName || '' });
+  const doc = h('input', { id: 'v-doc', required: true, minlength: 4, maxlength: 20, inputmode: 'numeric', value: sr?.doc_number || '' });
+  const phone = h('input', { id: 'v-phone', type: 'tel', maxlength: 30, value: sr?.phone || '' });
+  const files = {};
+  const slots = await Promise.all(ID_PARTS.map(async ([k, t, hint]) => {
+    files[k] = h('input', { type: 'file', accept: 'image/*', id: 'v-' + k, class: 'vh' });
+    const pick = h('span', { class: 'muted small' });
+    files[k].addEventListener('change', () => { pick.textContent = files[k].files[0] ? `Elegida: ${files[k].files[0].name}` : ''; });
+    return h('div', { class: 'idslot' }, h('b', {}, t), await signedImg(sr?.[k], t), h('small', { class: 'muted' }, hint),
+      h('label', { class: 'btn small ghost', for: 'v-' + k }, sr?.[k] ? 'Cambiar foto' : 'Elegir o sacar foto'), files[k], pick);
+  }));
+  const btn = h('button', { class: 'btn', type: 'submit' }, sr && sr.status !== 'pendiente' ? 'Guardar cambios' : 'Enviar para verificar');
+  const form = h('form', { class: 'box form', onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    if (!sr?.terms_accepted_at && !document.getElementById('v-terms')?.checked) return (err.textContent = 'Tenés que aceptar los Términos y la Política de privacidad.');
+    const row = { user_id: uid, full_name: name.value.trim(), doc_number: cleanDoc(doc.value), phone: phone.value.trim() };
+    if (row.doc_number.length < 4) return (err.textContent = 'Revisá el número de cédula.');
+    if (!sr?.terms_accepted_at) Object.assign(row, { terms_accepted_at: new Date().toISOString(), terms_version: TERMS_VERSION });
+    busy(btn, true);
+    try {
+      const old = [];
+      for (const [k] of ID_PARTS) {
+        const f = files[k].files[0];
+        if (!f) continue;
+        if (!f.type.startsWith('image/')) throw new Error('Solo se aceptan fotos (JPG o PNG).');
+        if (f.size > 15 * 1024 * 1024) throw new Error('Una de las fotos pesa más de 15 MB.');
+        const blob = await shrink(f, 1800);
+        const path = `${uid}/${k}-${Date.now()}.jpg`;
+        const { error } = await sb.storage.from('garage-id').upload(path, blob, { contentType: 'image/jpeg' });
+        if (error) throw new Error('No se pudo subir una foto. Probá de nuevo.');
+        if (sr?.[k]) old.push(sr[k]);
+        row[k] = path;
+      }
+      const missing = ID_PARTS.filter(([k]) => !(row[k] || sr?.[k])).map(([, t]) => t);
+      const { error } = await sb.from('garage_sellers').upsert(row);
+      if (error) throw new Error('No se pudieron guardar tus datos. Probá de nuevo.');
+      if (old.length) await sb.storage.from('garage-id').remove(old);
+      toast(missing.length ? `Guardado. Falta: ${missing.join(', ')}` : 'Enviado: el equipo verifica tu identidad');
+      viewVerify();
+    } catch (ex) {
+      err.textContent = ex.message || 'Algo salió mal. Probá de nuevo.';
+    } finally {
+      busy(btn, false);
+    }
+  } },
+    h('h2', { class: 'full' }, 'Tus datos'),
+    h('label', { class: 'full', for: 'v-name' }, 'Nombre y apellido (como en la cédula)', name),
+    h('label', { for: 'v-doc' }, 'Cédula de identidad N°', doc),
+    h('label', { for: 'v-phone' }, 'Teléfono', phone),
+    h('h2', { class: 'full', style: 'margin-top:8px' }, 'Fotos para verificar tu identidad'),
+    h('div', { class: 'full idgrid' }, slots),
+    !sr?.terms_accepted_at ? policiesCheck('v-terms') : h('p', { class: 'muted full small' }, `Aceptaste los Términos y la Política de privacidad el ${fecha(sr.terms_accepted_at.slice(0, 10))}.`),
+    err, h('div', { class: 'full row' }, btn, sellerReady(sr) ? h('a', { class: 'btn ghost', href: '#/mis-motos/nueva' }, 'Cargar mi moto') : null));
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', {}, h('span', { class: 'kicker' }, 'VENDÉ CON N+1'), h('h1', { class: 'page-title' }, 'Verificación de vendedor')),
+    h('div', { class: 'box idhead' }, idBadge(sr?.status),
+      h('p', { style: 'margin:0' }, sr?.status === 'aprobada' ? 'Tu identidad está verificada. Ya podés publicar tus motos.'
+        : sr?.status === 'enviada' ? 'Recibimos tus datos. Mientras el equipo los revisa, ya podés cargar tu moto.'
+        : sr?.status === 'rechazada' ? `El equipo pidió: ${sr.review_note || 'revisá tus fotos'}. Corregí y guardá de nuevo.`
+        : 'Para vender en el garage necesitamos verificar que sos vos: tus datos, foto de tu cédula de los dos lados y una selfie con la cédula.'),
+      h('p', { class: 'muted small', style: 'margin:0' }, 'Tus fotos y tu número de cédula son privados: solo los ve el equipo de N+1 para verificarte y armar el contrato. Nunca se muestran en la web.')),
+    form));
+  window.scrollTo(0, 0);
+}
+async function viewSellerReview(uid) {
+  setTitle('Verificar vendedor');
+  if (!ACC.session) return loginForm(location.hash);
+  if (!isTeam()) return (location.hash = '#/equipo');
+  const { data: sr } = await sb.from('garage_sellers').select('*').eq('user_id', uid).maybeSingle();
+  if (!sr) return $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'empty' }, h('h3', {}, 'No encontramos ese vendedor'))));
+  const note = h('input', { id: 'sv-note', maxlength: 600, value: sr.review_note || '', placeholder: 'Ej.: la selfie está borrosa, sacala de nuevo con más luz' });
+  const set = async (status) => {
+    if (status === 'rechazada' && !note.value.trim()) return toast('Escribí qué tiene que corregir');
+    const { error } = await sb.from('garage_sellers').update({ status, review_note: status === 'rechazada' ? note.value.trim() : '' }).eq('user_id', uid);
+    toast(error ? 'No se pudo guardar' : status === 'aprobada' ? 'Identidad aprobada' : 'Se le pidieron cambios');
+    viewSellerReview(uid);
+  };
+  const imgs = await Promise.all(ID_PARTS.map(async ([k, t]) => h('div', { class: 'idslot' }, h('b', {}, t), await signedImg(sr[k], t))));
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('a', { class: 'back', href: '#/equipo' }, '← Volver al panel'),
+    h('div', { class: 'box' },
+      h('div', { class: 'row', style: 'justify-content:space-between' }, h('h2', { style: 'margin:0' }, sr.full_name || 'Sin nombre'), idBadge(sr.status)),
+      h('p', {}, h('b', {}, 'C.I. N°: '), sr.doc_number || '—', h('br'), h('b', {}, 'Teléfono: '), sr.phone || '—', h('br'),
+        h('b', {}, 'Aceptó las políticas: '), sr.terms_accepted_at ? `${fecha(sr.terms_accepted_at.slice(0, 10))} (versión ${sr.terms_version || '—'})` : 'No'),
+      h('p', { class: 'muted small' }, 'Revisá que el nombre y el número coincidan con la cédula y que la cara de la selfie sea la misma de la foto de la cédula. Tocá una foto para verla grande.'),
+      h('div', { class: 'idgrid' }, imgs),
+      h('label', { for: 'sv-note', style: 'display:block;margin-top:14px' }, 'Nota para el vendedor (si hay que corregir algo)', note),
+      h('div', { class: 'row', style: 'margin-top:12px' },
+        h('button', { class: 'btn', onclick: () => set('aprobada') }, 'Aprobar identidad'),
+        h('button', { class: 'btn ghost', onclick: () => set('rechazada') }, 'Pedir cambios')))));
+  window.scrollTo(0, 0);
 }
 
 // ---------- inicio ----------
@@ -502,10 +671,11 @@ async function viewSell() {
   const S = await settings();
   const pct = S.comision_pct ? `${S.comision_pct}%` : 'un porcentaje';
   const steps = [
-    ['Cargá tu moto', 'Datos, precio, accesorios, fotos y, si tenés, el link del video en YouTube.'],
+    ['Creá tu cuenta y verificá tu identidad', 'Aceptás nuestras políticas y subís tu cédula (frente y dorso) y una selfie con la cédula. Es privado: solo lo ve el equipo de N+1.'],
+    ['Cargá tu moto', 'Datos, precio, accesorios, fotos y, si tenés, el link de un video de Instagram, YouTube o TikTok.'],
     ['Subí la documentación', 'Cédula verde, habilitación y título o factura. Es privada: solo la ve el equipo de N+1.'],
     ['Revisión del equipo', 'Verificamos los datos y los papeles. Si falta algo, te avisamos en tu panel.'],
-    ['Firmá el contrato', 'Lo descargás, lo imprimís, lo firmás y lo subís escaneado o en foto.'],
+    ['Firmá el contrato', 'Lo descargás, lo imprimís, lo firmás con tu aclaración y número de cédula, y lo subís escaneado o en foto.'],
     ['¡Publicada!', `Tu moto aparece en el garage. Si se vende por N+1, N+1 cobra ${pct} del precio de venta.`],
   ];
   $main.replaceChildren(h('div', { class: 'wrap panel' },
@@ -519,7 +689,8 @@ async function viewSell() {
         h('li', {}, h('b', {}, 'Fijada arriba: '), `queda primera en el garage${S.precio_fijado ? ' · ' + gs(S.precio_fijado.replace(/\D/g, '')) : ''}`)),
       h('p', { class: 'muted', style: 'margin:0' }, `Duran ${S.dias_destacado || 30} días. Se paga por transferencia y el equipo lo activa.`)),
     h('div', { class: 'row' },
-      ACC.session ? h('a', { class: 'btn', href: '#/mis-motos/nueva' }, 'Empezar: cargar mi moto') : h('a', { class: 'btn', href: '#/entrar-vender' }, 'Entrar con mi cuenta para empezar'),
+      ACC.session ? h('a', { class: 'btn', href: '#/vendedor' }, 'Empezar') : h('a', { class: 'btn', href: '#/registro-vender' }, 'Crear mi cuenta para vender'),
+        ACC.session ? null : h('a', { class: 'btn ghost', href: '#/entrar-vender' }, 'Ya tengo cuenta'),
       ACC.session ? h('a', { class: 'btn ghost', href: '#/mis-motos' }, 'Ver mis motos') : null)));
   window.scrollTo(0, 0);
 }
@@ -542,13 +713,19 @@ function nextStepText(b, docs) {
 }
 async function viewMyBikes() {
   setTitle('Mis motos');
-  if (!ACC.session) return loginForm('#/mis-motos', 'Entrá con tu cuenta de la app para ver tus motos.');
+  if (!ACC.session) return loginForm('#/mis-motos', 'Entrá con tu cuenta N+1 para ver tus motos.');
   const { data: bikes } = await sb.from('garage_bikes').select('*').eq('seller_id', ACC.session.user.id).order('created_at', { ascending: false });
   const ids = (bikes || []).map((b) => b.id);
   const [{ data: docs }, { data: stats }] = ids.length ? await Promise.all([sb.from('garage_docs').select('garage_bike_id,kind,verified').in('garage_bike_id', ids), sb.rpc('garage_stats')]) : [{ data: [] }, { data: [] }];
   const statOf = (id) => (stats || []).find((x) => x.garage_bike_id === id);
+  const sr = await mySeller();
+  const idBox = sr?.status === 'aprobada' ? null : h('div', { class: 'box idhead' }, idBadge(sr?.status),
+    h('p', { style: 'margin:0' }, !sr || sr.status === 'pendiente' ? 'Para vender necesitás verificar tu identidad: tus datos, tu cédula de los dos lados y una selfie con la cédula.'
+      : sr.status === 'rechazada' ? `El equipo pidió: ${sr.review_note || 'revisá tus fotos'}.` : 'El equipo está verificando tu identidad.'),
+    h('a', { class: 'btn small', href: '#/vendedor' }, sr && sr.status !== 'pendiente' ? 'Ver mi verificación' : 'Verificar mi identidad'));
   $main.replaceChildren(h('div', { class: 'wrap panel' },
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'TU CUENTA'), h('h1', { class: 'page-title' }, 'Mis motos en venta')), h('a', { class: 'btn', href: '#/mis-motos/nueva' }, '+ Cargar una moto')),
+    idBox,
     bikes && bikes.length ? bikes.map((b) => {
       const d = (docs || []).filter((x) => x.garage_bike_id === b.id);
       return h('div', { class: 'box sellcard' },
@@ -584,6 +761,11 @@ async function viewEditor(id, mode) {
   const back = team ? '#/equipo' : '#/mis-motos';
   if (!ACC.session) return loginForm(location.hash);
   if (team && !isTeam()) return (location.hash = '#/mis-motos');
+  if (!team && id === 'nueva' && !sellerReady(await mySeller())) {
+    toast('Antes de cargar tu moto, completá la verificación de vendedor');
+    location.hash = '#/vendedor';
+    return;
+  }
   const me = ACC.session.user;
   let b = { brand: '', model: '', year: null, km: null, price_gs: null, kind: 'deportiva', description: '', accessories: '', photos: [], status: team ? 'borrador' : 'revision', bike_id: null, featured: 'ninguno', owner_type: team ? 'n1' : 'particular' };
   if (id !== 'nueva') {
@@ -724,7 +906,12 @@ async function viewEditor(id, mode) {
 }
 /** Aprobar / pedir cambios / publicar (equipo) */
 async function reviewBox(b) {
-  const { data: docs } = await sb.from('garage_docs').select('kind,verified').eq('garage_bike_id', b.id);
+  const [{ data: docs }, { data: idr }] = await Promise.all([
+    sb.from('garage_docs').select('kind,verified').eq('garage_bike_id', b.id),
+    sb.rpc('garage_seller_identity', { p_bike: b.id }),
+  ]);
+  const ident = (Array.isArray(idr) ? idr[0] : idr) || null;
+  const idOk = b.owner_type !== 'particular' || ident?.status === 'aprobada';
   const S = await settings();
   const has = (k, v) => (docs || []).some((d) => d.kind === k && (!v || d.verified));
   const setStatus = async (status, extra = {}, msg) => {
@@ -737,6 +924,8 @@ async function reviewBox(b) {
   const pct = b.commission_pct ?? (S.comision_pct ? Number(S.comision_pct) : null);
   return h('div', { class: 'box review' },
     h('h2', {}, b.status === 'revision' ? 'Revisar esta moto' : 'Esperando el contrato firmado'),
+    b.owner_type === 'particular' ? h('p', { class: 'idline' }, h('b', {}, 'Identidad del vendedor: '), idBadge(ident?.status), ident ? ` ${ident.full_name} · C.I. ${ident.doc_number || '—'} ` : ' (todavía no completó la verificación) ',
+      b.seller_id ? h('a', { href: `#/equipo/vendedor/${b.seller_id}` }, 'Ver') : null) : null,
     h('ul', { class: 'acc' },
       h('li', {}, has('cedula_verde') ? '✓' : '✗', ' Cédula verde', has('cedula_verde', true) ? ' (verificada)' : ''),
       h('li', {}, has('habilitacion') ? '✓' : '✗', ' Habilitación', has('habilitacion', true) ? ' (verificada)' : ''),
@@ -744,6 +933,7 @@ async function reviewBox(b) {
       h('li', {}, has('contrato_firmado') ? '✓' : '✗', ' Contrato firmado', has('contrato_firmado', true) ? ' (verificado)' : '')),
     b.status === 'revision' ? h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => {
+        if (!idOk && !confirm('La identidad del vendedor todavía no está aprobada. ¿Aprobar la moto igual?')) return;
         if (pct == null && !confirm('Todavía no cargaste la comisión (en Textos y venta, o en esta moto). El contrato va a salir con el porcentaje en blanco. ¿Seguir?')) return;
         setStatus('contrato', { commission_pct: pct, review_note: '' }, 'Aprobada: el vendedor ya puede descargar el contrato');
       } }, 'Aprobar y pedir contrato'),
@@ -916,11 +1106,15 @@ NOVENA – JURISDICCIÓN. Para cualquier diferencia, las partes se someten a los
 async function viewContract(id) {
   setTitle('Contrato');
   if (!ACC.session) return loginForm(location.hash, 'Entrá con tu cuenta para ver el contrato.');
-  const [{ data: b }, { data: seller }, S] = await Promise.all([
+  const [{ data: b }, { data: sellerName }, S, { data: idr }] = await Promise.all([
     sb.from('garage_bikes').select('*').eq('id', id).maybeSingle(),
     sb.rpc('garage_seller_name', { p_bike: id }),
     settings(),
+    sb.rpc('garage_seller_identity', { p_bike: id }),
   ]);
+  const ident = (Array.isArray(idr) ? idr[0] : idr) || null;
+  const seller = ident?.full_name || sellerName;
+  const ci = ident?.doc_number || '';
   if (!b) return $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'empty' }, h('h3', {}, 'No encontramos el contrato'))));
   const pct = b.commission_pct ?? (S.comision_pct ? Number(S.comision_pct) : null);
   const draft = S.contrato_aprobado !== 'si';
@@ -934,7 +1128,7 @@ async function viewContract(id) {
       h('div', { class: 'c-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'CONTRATO DE PUBLICACIÓN E INTERMEDIACIÓN DE VENTA'), h('span', {}, 'Garage N+1 · nmasuno'))),
       h('p', {}, `En la ciudad de ______________, a los ____ días del mes de ______________ de ${new Date().getFullYear()}, entre N+1 (en adelante "N+1") y el/la Sr./Sra. ${seller || '______________________________'} (en adelante "EL VENDEDOR"), se celebra el presente contrato.`),
       h('h3', {}, 'Datos del vendedor'),
-      line('Nombre y apellido', seller), line('Cédula de identidad N°', ''), line('Domicilio', ''), line('Teléfono', ''),
+      line('Nombre y apellido', seller), line('Cédula de identidad N°', ci), line('Domicilio', ''), line('Teléfono', ''),
       h('h3', {}, 'Datos de la motocicleta'),
       line('Marca y modelo', `${b.brand} ${b.model}`), line('Año', b.year ? String(b.year) : ''), line('Kilometraje', b.km != null ? kmTxt(b.km) : ''),
       line('Chapa / N° de chasis', ''), line('Precio de publicación', priceTxt(b)),
@@ -942,9 +1136,11 @@ async function viewContract(id) {
       line('Código de la publicación', b.id.slice(0, 8).toUpperCase()),
       h('h3', {}, 'Cláusulas'),
       clauses.map((c) => h('p', { class: 'clause' }, c)),
+      h('p', { class: 'clause' }, 'En prueba de conformidad, las partes firman dos ejemplares de un mismo tenor y a un solo efecto, indicando su aclaración y número de documento.'),
       h('div', { class: 'signs' },
-        h('div', {}, h('span', {}, 'Firma del vendedor'), h('span', {}, 'Aclaración: ____________________'), h('span', {}, 'C.I. N°: ____________________')),
-        h('div', {}, h('span', {}, 'Por N+1'), h('span', {}, 'Aclaración: ____________________'), h('span', {}, 'Fecha: ____ / ____ / ________'))))));
+        h('div', {}, h('i', { class: 'sigline' }), h('span', {}, h('b', {}, 'Firma del vendedor')), h('span', {}, 'Aclaración: ', seller ? h('u', {}, seller) : '______________________________'), h('span', {}, 'C.I. N°: ', ci ? h('u', {}, ci) : '______________________')),
+        h('div', {}, h('i', { class: 'sigline' }), h('span', {}, h('b', {}, 'Firma por N+1')), h('span', {}, 'Aclaración: ______________________________'), h('span', {}, 'C.I. N°: ______________________'))),
+      h('p', { class: 'muted small' }, 'Fecha: ____ / ____ / ________'))));
   window.scrollTo(0, 0);
 }
 
@@ -1066,11 +1262,13 @@ async function viewTeam() {
     return;
   }
   const isAdmin = ACC.role === 'admin';
-  const [{ data: bikes }, { data: team }, { data: stats }] = await Promise.all([
+  const [{ data: bikes }, { data: team }, { data: stats }, { data: sellers }] = await Promise.all([
     sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,owner_type,updated_at,bike_id').order('updated_at', { ascending: false }),
     sb.rpc('garage_team_list'),
     sb.rpc('garage_stats'),
+    sb.from('garage_sellers').select('user_id,full_name,doc_number,status,updated_at').order('updated_at', { ascending: false }),
   ]);
+  const idPend = (sellers || []).filter((x) => x.status === 'enviada');
   const all = bikes || [];
   const pend = all.filter((b) => ['revision', 'contrato'].includes(b.status) || b.promo_requested);
   const row = (b) => {
@@ -1091,10 +1289,16 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
+    h('div', { class: 'box', id: 'p-ident' }, h('h2', {}, `Vendedores (${idPend.length} por verificar)`),
+      h('p', { class: 'muted', style: 'margin-top:0' }, 'Cada vendedor sube su cédula (frente y dorso) y una selfie con la cédula. Verificalos antes de aprobar sus motos.'),
+      (sellers || []).length ? h('div', { class: 'list' }, sellers.slice(0, 30).map((x) => h('div', { class: 'item wrapit' },
+        h('div', { class: 'grow' }, h('b', {}, x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, `C.I. ${x.doc_number || '—'} · ${fecha(x.updated_at.slice(0, 10))}`)),
+        idBadge(x.status),
+        h('a', { class: 'btn small ghost', href: `#/equipo/vendedor/${x.user_id}` }, x.status === 'enviada' ? 'Verificar' : 'Ver')))) : h('p', { class: 'muted' }, 'Todavía no hay vendedores registrados.')),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular').length})`),
       all.some((b) => b.owner_type !== 'particular') ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular').map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
@@ -1230,12 +1434,16 @@ async function route() {
   try {
     if (p[0] === 'moto' && p[1]) await viewBike(p[1]);
     else if (p[0] === 'equipo' && p[1] === 'moto' && p[2]) await viewEditor(p[2], 'team');
+    else if (p[0] === 'equipo' && p[1] === 'vendedor' && p[2]) await viewSellerReview(p[2]);
+    else if (p[0] === 'vendedor') await viewVerify();
+    else if (p[0] === 'registro-vender') ACC.session ? (location.hash = '#/vendedor') : loginForm('#/vendedor', 'Creá tu cuenta para vender tu moto con N+1. Vas a necesitar tu cédula a mano.', 'signup');
+    else if (p[0] === 'registro') ACC.session ? (location.hash = '#/') : loginForm('#/', '', 'signup');
     else if (p[0] === 'equipo') await viewTeam();
     else if (p[0] === 'mis-motos' && p[1]) await viewEditor(p[1], 'seller');
     else if (p[0] === 'mis-motos') await viewMyBikes();
     else if (p[0] === 'vender') await viewSell();
     else if (p[0] === 'contrato' && p[1]) await viewContract(p[1]);
-    else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/mis-motos/nueva', 'Entrá con tu cuenta de la app N+1 para publicar tu moto. ¿No tenés? Bajate la app y registrate gratis.');
+    else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/vendedor', 'Entrá con tu cuenta N+1 para publicar tu moto. ¿No tenés? Tocá "Crear cuenta".');
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
     else if (p[0] === 'legal') await viewLegal(p[1] || 'terminos');

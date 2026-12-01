@@ -366,3 +366,26 @@ section[id]{scroll-margin-top:150px}
 .neg p{grid-column:1/-1;margin:0;color:#cfcfcf;font-size:14px}
 .sold-neg{display:block;margin-top:6px;color:var(--muted);font-size:13px}
 .sold-neg s{color:#8a8a8a}.sold-neg b{color:var(--green)}
+/* Registro y verificación de vendedores */
+.tabs{display:flex;gap:6px;background:#161616;border:1px solid var(--line);border-radius:999px;padding:4px}
+.tabs button{flex:1;border:0;border-radius:999px;padding:10px 12px;background:transparent;color:var(--muted);font:inherit;font-weight:800;cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--green);color:#000}
+.check{display:flex;gap:10px;align-items:flex-start;font-weight:400;line-height:1.45}
+.check input{margin-top:3px;flex:none}
+.check a{color:var(--green)}
+.idhead{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+.idst{display:inline-block;border-radius:999px;padding:5px 12px;font-size:13px;font-weight:800;background:#2a2a2a;color:#ddd}
+.idst.enviada{background:#3a3210;color:#ffd75a}
+.idst.aprobada{background:#173a0c;color:var(--green)}
+.idst.rechazada{background:#3a1414;color:#ff8a8a}
+.idgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px}
+.idslot{display:flex;flex-direction:column;gap:8px;background:#161616;border:1px solid var(--line);border-radius:16px;padding:12px}
+.idph{display:block;aspect-ratio:4/3;border-radius:12px;overflow:hidden;background:#0e0e0e}
+.idph img{width:100%;height:100%;object-fit:cover}
+.idph.empty{display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:14px;border:1px dashed #3a3a3a}
+.idslot label.btn{align-self:flex-start;cursor:pointer}
+.vh{position:absolute;width:1px;height:1px;opacity:0;pointer-events:none}
+.idline{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.idline a{color:var(--green)}
+.sigline{display:block;border-bottom:1px solid #000;height:46px;margin-bottom:6px}
+.contract .signs u{text-decoration:none;font-weight:700}
