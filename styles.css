@@ -357,3 +357,12 @@ section[id]{scroll-margin-top:150px}
 .lb-nav.prev{left:10px}.lb-nav.next{right:10px}
 .lb-close:hover,.lb-nav:hover{border-color:var(--green);color:var(--green)}
 @media (max-width:600px){.acc-btn small{display:none}.lb{padding:12px}}
+/* Precio negociado en motos vendidas */
+.neg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:-4px 0 16px}
+.neg>div{background:#161616;border:1px solid var(--line);border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+.neg span{color:var(--muted);font-size:13px}
+.neg s{color:#9a9a9a;font-size:18px;font-weight:700}
+.neg b{color:var(--green);font-size:18px}
+.neg p{grid-column:1/-1;margin:0;color:#cfcfcf;font-size:14px}
+.sold-neg{display:block;margin-top:6px;color:var(--muted);font-size:13px}
+.sold-neg s{color:#8a8a8a}.sold-neg b{color:var(--green)}

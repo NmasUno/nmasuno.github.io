@@ -137,6 +137,9 @@ async function whatsapp() {
 // Precio en guaraníes o en dólares, según cómo se publicó la moto
 const priceTxt = (b) => (b.price_usd ? `USD ${Number(b.price_usd).toLocaleString('es-PY')}` : gs(b.price_gs));
 const RATE = () => Number(String((SETTINGS && SETTINGS.cotizacion_usd) || '').replace(/\D/g, '')) || 0;
+const soldTxt = (b) => (b.sold_price_usd ? `USD ${Number(b.sold_price_usd).toLocaleString('es-PY')}` : gs(b.sold_price_gs));
+// Precio publicado vs. precio final: muestra que el precio se puede negociar
+const negotiated = (b) => b.status === 'vendida' && priceTxt(b) && soldTxt(b) && priceTxt(b) !== soldTxt(b);
 const priceGs = (b) => b.price_gs || (b.price_usd ? b.price_usd * (RATE() || 7000) : null);
 function contactBtn(num, bike, cls = 'btn') {
   if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por Instagram');
@@ -299,7 +302,7 @@ function filterBar(list, onChange) {
 }
 function clearF() { Object.assign(F, { q: '', brand: '', kind: '', price: '', year: '', km: '', sort: 'dest' }); }
 const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
-const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,created_at';
+const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,sold_price_gs,sold_price_usd,created_at';
 async function viewHome(scrollTo) {
   setTitle();
   const [{ data: bikes, error }, num, S] = await Promise.all([
@@ -379,7 +382,8 @@ function thanks(b) {
 function soldCard(b) {
   return h('a', { class: 'sold', href: `#/moto/${b.id}` },
     h('div', { class: 'ph' }, b.photos[0] ? h('img', { src: b.photos[0], alt: `${b.brand} ${b.model} vendida`, loading: 'lazy' }) : bikeSvg(), h('span', { class: 'stamp' }, 'VENDIDA')),
-    h('div', { class: 'sold-body' }, h('b', {}, `${b.brand} ${b.model}`), h('span', {}, thanks(b))));
+    h('div', { class: 'sold-body' }, h('b', {}, `${b.brand} ${b.model}`), h('span', {}, thanks(b)),
+      negotiated(b) ? h('small', { class: 'sold-neg' }, h('s', {}, priceTxt(b)), ' → ', h('b', {}, soldTxt(b)), ' · precio negociado') : null));
 }
 
 // Visor de fotos a pantalla completa (accesorios)
@@ -457,7 +461,8 @@ async function viewBike(id) {
       h('div', { class: 'info' },
         h('span', { class: 'kicker' }, (KINDS[b.kind] || 'Moto').toUpperCase() + (b.year ? ' · ' + b.year : '')),
         h('h1', {}, `${b.brand} ${b.model}`),
-        h('p', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : priceTxt(b) || 'Consultar precio'),
+        h('p', { class: 'price' }, b.status === 'vendida' ? (soldTxt(b) ? `Vendida en ${soldTxt(b)}` : 'Vendida') : priceTxt(b) || 'Consultar precio'),
+        negotiated(b) ? h('div', { class: 'neg' }, h('div', {}, h('span', {}, 'Precio publicado'), h('s', {}, priceTxt(b))), h('div', {}, h('span', {}, 'Precio final'), h('b', {}, soldTxt(b))), h('p', {}, 'En N+1 el precio se conversa: comprador y vendedor llegaron a un acuerdo. Si te interesa una moto, consultá sin compromiso.')) : null,
         h('div', { class: 'stats' },
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
           services > 0 ? h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')) : null,
@@ -614,6 +619,7 @@ async function viewEditor(id, mode) {
     commission: h('input', { id: 'f-com', type: 'number', min: 0, max: 100, step: 0.5, value: b.commission_pct ?? '' }),
     buyer: h('input', { id: 'f-buyer', maxlength: 60, value: b.buyer_name || '', placeholder: 'Nombre del comprador' }),
     consent: h('input', { id: 'f-consent', type: 'checkbox', checked: !!b.buyer_consent, class: 'cb' }),
+    soldPrice: h('input', { id: 'f-soldprice', type: 'number', min: 0, step: 1, value: b.sold_price_usd ?? b.sold_price_gs ?? '', placeholder: 'Mismo tipo de moneda que el precio' }),
     soldMsg: h('input', { id: 'f-soldmsg', maxlength: 300, value: b.sold_message || '', placeholder: 'Ej.: ¡Que la disfrutes en muchas rodadas!' }),
   } : null;
   let photos = [...(b.photos || [])];
@@ -661,6 +667,7 @@ async function viewEditor(id, mode) {
       featured_until: t.featured.value === 'ninguno' ? null : t.until.value || enDias(Number(S.dias_destacado) || 30),
       bike_id: t.link.value || b.bike_id || null, review_note: t.note.value.trim(), commission_pct: num(t.commission),
       buyer_name: t.buyer.value.trim() || null, buyer_consent: t.consent.checked, sold_message: t.soldMsg.value.trim(),
+      sold_price_gs: f.cur.value === 'USD' ? null : num(t.soldPrice), sold_price_usd: f.cur.value === 'USD' ? num(t.soldPrice) : null,
       promo_requested: t.featured.value !== 'ninguno' ? null : b.promo_requested ?? null,
     });
     else if (id === 'nueva') row.seller_id = me.id;
@@ -694,6 +701,7 @@ async function viewEditor(id, mode) {
       h('h3', { class: 'full sub' }, 'Si se vendió'),
       h('label', { for: 'f-buyer' }, 'Comprador', t.buyer),
       h('label', { for: 'f-consent', class: 'check' }, t.consent, 'El comprador aceptó que se muestre su nombre'),
+      h('label', { class: 'full', for: 'f-soldprice' }, 'Precio final de venta (opcional, en la misma moneda): si es distinto al publicado, la web muestra que se negoció', t.soldPrice),
       h('label', { class: 'full', for: 'f-soldmsg' }, 'Mensaje de agradecimiento (opcional)', t.soldMsg),
     ] : null,
     err,
