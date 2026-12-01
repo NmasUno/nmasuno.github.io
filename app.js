@@ -109,21 +109,26 @@ const DEF = {
   datos_transferencia: '',
   contrato_clausulas: '',
   contrato_aprobado: 'no',
+  cotizacion_usd: '',
 };
 let SETTINGS = null;
 async function settings() {
   if (SETTINGS) return SETTINGS;
   const { data } = await sb.from('garage_settings').select('key,value');
   SETTINGS = { ...DEF };
-  for (const r of data || []) if (r.value !== '' || ['aviso', 'whatsapp', 'comision_pct', 'precio_destacado', 'precio_fijado', 'datos_transferencia', 'contrato_clausulas'].includes(r.key)) SETTINGS[r.key] = r.value;
+  for (const r of data || []) if (r.value !== '' || ['aviso', 'whatsapp', 'cotizacion_usd', 'comision_pct', 'precio_destacado', 'precio_fijado', 'datos_transferencia', 'contrato_clausulas'].includes(r.key)) SETTINGS[r.key] = r.value;
   return SETTINGS;
 }
 async function whatsapp() {
   return ((await settings()).whatsapp || '').replace(/\D/g, '');
 }
+// Precio en guaraníes o en dólares, según cómo se publicó la moto
+const priceTxt = (b) => (b.price_usd ? `USD ${Number(b.price_usd).toLocaleString('es-PY')}` : gs(b.price_gs));
+const RATE = () => Number(String((SETTINGS && SETTINGS.cotizacion_usd) || '').replace(/\D/g, '')) || 0;
+const priceGs = (b) => b.price_gs || (b.price_usd ? b.price_usd * (RATE() || 7000) : null);
 function contactBtn(num, bike, cls = 'btn') {
   if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por Instagram');
-  const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''}${bike.price_gs ? ' (' + gs(bike.price_gs) + ')' : ''} que vi en el Garage N+1: ${shareUrl(bike)}` : 'Hola, quiero consultar por las motos del garage N+1';
+  const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''}${priceTxt(bike) ? ' (' + priceTxt(bike) + ')' : ''} que vi en el Garage N+1: ${shareUrl(bike)}` : 'Hola, quiero consultar por las motos del garage N+1';
   return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener', onclick: () => bike && track(bike.id, 'whatsapp') }, ico(''), 'Consultar por WhatsApp');
 }
 
@@ -137,7 +142,7 @@ function track(id, kind) {
   sb.rpc('garage_track', { p_bike: id, p_kind: kind }).then(() => {}, () => {});
 }
 const shareUrl = (b) => `${location.origin}/m/${b.id}`;
-const shareText = (b) => `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}${b.price_gs ? ' · ' + gs(b.price_gs) : ''} en el Garage N+1`;
+const shareText = (b) => `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}${priceTxt(b) ? ' · ' + priceTxt(b) : ''} en el Garage N+1`;
 async function shareBike(b) {
   const url = shareUrl(b), text = shareText(b);
   track(b.id, 'share');
@@ -256,13 +261,13 @@ function applyF(list) {
     if (q.length && !q.every((w) => txt.includes(w))) return false;
     if (F.brand && norm(b.brand) !== F.brand) return false;
     if (F.kind && b.kind !== F.kind) return false;
-    if (F.price && !(b.price_gs && b.price_gs <= Number(F.price))) return false;
+    if (F.price && !(b.price_usd && !RATE()) && !(priceGs(b) && priceGs(b) <= Number(F.price))) return false;
     if (F.year && !(b.year && b.year >= Number(F.year))) return false;
     if (F.km && !(b.km != null && b.km <= Number(F.km))) return false;
     return true;
   });
-  const P = (b) => b.price_gs || Number.MAX_SAFE_INTEGER;
-  const S = { dest: (a, b) => ORDER[a.featured] - ORDER[b.featured], new: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''), cheap: (a, b) => P(a) - P(b), exp: (a, b) => (b.price_gs || 0) - (a.price_gs || 0), km: (a, b) => (a.km ?? 1e9) - (b.km ?? 1e9), year: (a, b) => (b.year || 0) - (a.year || 0) };
+  const P = (b) => priceGs(b) || Number.MAX_SAFE_INTEGER;
+  const S = { dest: (a, b) => ORDER[a.featured] - ORDER[b.featured], new: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''), cheap: (a, b) => P(a) - P(b), exp: (a, b) => (priceGs(b) || 0) - (priceGs(a) || 0), km: (a, b) => (a.km ?? 1e9) - (b.km ?? 1e9), year: (a, b) => (b.year || 0) - (a.year || 0) };
   return out.sort(S[F.sort] || S.dest);
 }
 const activeF = () => ['q', 'brand', 'kind', 'price', 'year', 'km'].filter((k) => F[k]).length;
@@ -282,7 +287,7 @@ function filterBar(list, onChange) {
 }
 function clearF() { Object.assign(F, { q: '', brand: '', kind: '', price: '', year: '', km: '', sort: 'dest' }); }
 const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
-const LIST_FIELDS = 'id,brand,model,year,km,price_gs,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,created_at';
+const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,created_at';
 async function viewHome(scrollTo) {
   setTitle();
   const [{ data: bikes, error }, num, S] = await Promise.all([
@@ -352,7 +357,7 @@ function card(b) {
       h('div', { class: 'cbody' },
         h('div', { class: 'ctitle' }, h('h3', {}, `${b.brand} ${b.model}`), b.year ? h('span', { class: 'muted' }, b.year) : null),
         h('div', { class: 'pills' }, b.km != null ? h('span', {}, kmTxt(b.km)) : null, h('span', {}, KINDS[b.kind] || 'Moto')),
-        h('div', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : gs(b.price_gs) || 'Consultar precio'))),
+        h('div', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : priceTxt(b) || 'Consultar precio'))),
     favBtn(b));
 }
 function thanks(b) {
@@ -401,7 +406,7 @@ async function viewBike(id) {
       h('div', { class: 'info' },
         h('span', { class: 'kicker' }, (KINDS[b.kind] || 'Moto').toUpperCase() + (b.year ? ' · ' + b.year : '')),
         h('h1', {}, `${b.brand} ${b.model}`),
-        h('p', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : gs(b.price_gs) || 'Consultar precio'),
+        h('p', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : priceTxt(b) || 'Consultar precio'),
         h('div', { class: 'stats' },
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
           h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')),
@@ -485,7 +490,7 @@ async function viewMyBikes() {
       return h('div', { class: 'box sellcard' },
         h('div', { class: 'item' },
           h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
-          h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`), h('span', { class: 'muted' }, `${STATUS[b.status]} · ${gs(b.price_gs) || 'sin precio'}${b.featured !== 'ninguno' ? ' · ★ ' + PLANS[b.featured] + (b.featured_until ? ' hasta ' + fecha(b.featured_until) : '') : ''}`))),
+          h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`), h('span', { class: 'muted' }, `${STATUS[b.status]} · ${priceTxt(b) || 'sin precio'}${b.featured !== 'ninguno' ? ' · ★ ' + PLANS[b.featured] + (b.featured_until ? ' hasta ' + fecha(b.featured_until) : '') : ''}`))),
         h('ol', { class: 'stepper' }, SELLER_STEPS.map(([t, ok]) => h('li', { class: ok(b, d) ? 'done' : '' }, t))),
         h('p', { class: 'next' }, nextStepText(b, d)),
         PUBLIC.includes(b.status) ? h('p', { class: 'muted small' }, 'Estadísticas: ' + statsLine(statOf(b.id))) : null,
@@ -530,7 +535,8 @@ async function viewEditor(id, mode) {
     model: h('input', { id: 'f-model', required: true, maxlength: 60, value: b.model, placeholder: 'ZX-6R' }),
     year: h('input', { id: 'f-year', type: 'number', min: 1950, max: 2100, value: b.year ?? '' }),
     km: h('input', { id: 'f-km', type: 'number', min: 0, value: b.km ?? '' }),
-    price: h('input', { id: 'f-price', type: 'number', min: 0, step: 1000, value: b.price_gs ?? '', placeholder: '45000000', required: !team }),
+    price: h('input', { id: 'f-price', type: 'number', min: 0, step: 1, value: b.price_usd ?? b.price_gs ?? '', placeholder: '45000000', required: !team }),
+    cur: h('select', { id: 'f-cur' }, h('option', { value: 'PYG', selected: !b.price_usd }, 'Guaraníes (Gs.)'), h('option', { value: 'USD', selected: !!b.price_usd }, 'Dólares (USD)')),
     kind: h('select', { id: 'f-kind' }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: b.kind === k }, v))),
     desc: h('textarea', { id: 'f-desc', maxlength: 3000, placeholder: 'Estado, mantenimiento, motivo de venta… Si tenés un video en YouTube, pegá el link acá.' }),
     acc: h('textarea', { id: 'f-acc', maxlength: 1500, placeholder: 'Un accesorio por línea, por ejemplo:\nEscape deportivo\nCasco incluido\nBaúl trasero' }),
@@ -585,7 +591,7 @@ async function viewEditor(id, mode) {
   const form = h('form', { class: 'box form', onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
-    const row = { brand: f.brand.value.trim(), model: f.model.value.trim(), year: num(f.year), km: num(f.km), price_gs: num(f.price), kind: f.kind.value, description: f.desc.value.trim(), accessories: f.acc.value.trim(), photos };
+    const row = { brand: f.brand.value.trim(), model: f.model.value.trim(), year: num(f.year), km: num(f.km), price_gs: f.cur.value === 'USD' ? null : num(f.price), price_usd: f.cur.value === 'USD' ? num(f.price) : null, kind: f.kind.value, description: f.desc.value.trim(), accessories: f.acc.value.trim(), photos };
     if (!row.brand || !row.model) return (err.textContent = 'Falta la marca o el modelo.');
     if (!team && !photos.length) return (err.textContent = 'Subí al menos una foto de la moto.');
     if (team) Object.assign(row, {
@@ -611,7 +617,7 @@ async function viewEditor(id, mode) {
     id !== 'nueva' ? h('p', { class: 'muted full', style: 'margin:0' }, `Estado: ${STATUS[b.status]}${b.review_note && !team ? ' · Nota del equipo: ' + b.review_note : ''}`) : null,
     h('label', { for: 'f-brand' }, 'Marca', f.brand), h('label', { for: 'f-model' }, 'Modelo', f.model),
     h('label', { for: 'f-year' }, 'Año', f.year), h('label', { for: 'f-km' }, 'Kilómetros', f.km),
-    h('label', { for: 'f-price' }, 'Precio en guaraníes', f.price), h('label', { for: 'f-kind' }, 'Tipo', f.kind),
+    h('label', { for: 'f-price' }, 'Precio', f.price), h('label', { for: 'f-cur' }, 'Moneda', f.cur), h('label', { for: 'f-kind' }, 'Tipo', f.kind),
     h('label', { class: 'full', for: 'f-desc' }, 'Descripción (si pegás el link del video de YouTube, se muestra en la publicación)', f.desc),
     h('label', { class: 'full', for: 'f-acc' }, 'Accesorios incluidos (uno por línea)', f.acc),
     h('div', { class: 'full' }, h('label', { for: 'f-files' }, 'Fotos (hasta 12; la primera es la portada)', fileIn), h('div', { style: 'margin-top:10px' }, photoWrap)),
@@ -860,7 +866,7 @@ async function viewContract(id) {
       line('Nombre y apellido', seller), line('Cédula de identidad N°', ''), line('Domicilio', ''), line('Teléfono', ''),
       h('h3', {}, 'Datos de la motocicleta'),
       line('Marca y modelo', `${b.brand} ${b.model}`), line('Año', b.year ? String(b.year) : ''), line('Kilometraje', b.km != null ? kmTxt(b.km) : ''),
-      line('Chapa / N° de chasis', ''), line('Precio de publicación', gs(b.price_gs)),
+      line('Chapa / N° de chasis', ''), line('Precio de publicación', priceTxt(b)),
       line('Comisión de N+1', pct != null ? `${pct}% del precio final de venta` : ''),
       line('Código de la publicación', b.id.slice(0, 8).toUpperCase()),
       h('h3', {}, 'Cláusulas'),
@@ -990,7 +996,7 @@ async function viewTeam() {
   }
   const isAdmin = ACC.role === 'admin';
   const [{ data: bikes }, { data: team }, { data: stats }] = await Promise.all([
-    sb.from('garage_bikes').select('id,brand,model,year,price_gs,status,photos,featured,featured_until,promo_requested,owner_type,updated_at,bike_id').order('updated_at', { ascending: false }),
+    sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,owner_type,updated_at,bike_id').order('updated_at', { ascending: false }),
     sb.rpc('garage_team_list'),
     sb.rpc('garage_stats'),
   ]);
@@ -1004,7 +1010,7 @@ async function viewTeam() {
     return h('div', { class: 'item wrapit' },
       h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
       h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`),
-        h('span', { class: 'muted' }, [b.owner_type === 'particular' ? 'Particular' : 'N+1', gs(b.price_gs) || 'sin precio', b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] : null].filter(Boolean).join(' · '))),
+        h('span', { class: 'muted' }, [b.owner_type === 'particular' ? 'Particular' : 'N+1', priceTxt(b) || 'sin precio', b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] : null].filter(Boolean).join(' · '))),
       st,
       h('a', { class: 'btn small ghost', href: `#/equipo/moto/${b.id}` }, ['revision', 'contrato'].includes(b.status) || b.promo_requested ? 'Revisar' : 'Editar'),
       h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver'),
@@ -1063,6 +1069,7 @@ async function textsBox() {
     ['h', 'Venta de motos de particulares'],
     ['comision_pct', 'Comisión de N+1 (%) · vacío = a definir', 'num', '5'],
     ['dias_destacado', 'Días que dura un destacado', 'num', '30'],
+    ['cotizacion_usd', 'Cotización del dólar para los filtros de precio (Gs. por USD)', 'num', '6800'],
     ['precio_destacado', 'Precio de "Destacada" (Gs.)', 'num', '50000'],
     ['precio_fijado', 'Precio de "Fijada arriba" (Gs.)', 'num', '100000'],
     ['datos_transferencia', 'Datos para transferir (banco, cuenta, titular, alias)', 'area'],
