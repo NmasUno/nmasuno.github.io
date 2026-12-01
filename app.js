@@ -382,6 +382,36 @@ function soldCard(b) {
     h('div', { class: 'sold-body' }, h('b', {}, `${b.brand} ${b.model}`), h('span', {}, thanks(b))));
 }
 
+// Visor de fotos a pantalla completa (accesorios)
+function lightbox(photos, caption) {
+  let i = 0;
+  const prevFocus = document.activeElement;
+  const img = h('img', { alt: caption });
+  const count = h('span', { class: 'lb-count' });
+  const show = () => { img.src = photos[i]; count.textContent = photos.length > 1 ? `${i + 1} / ${photos.length}` : ''; };
+  const go = (d) => { i = (i + d + photos.length) % photos.length; show(); };
+  const close = () => { document.removeEventListener('keydown', onKey); dlg.remove(); document.body.style.overflow = ''; prevFocus && prevFocus.focus && prevFocus.focus(); };
+  const onKey = (e) => { if (e.key === 'Escape') close(); else if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); };
+  const multi = photos.length > 1;
+  const closeBtn = h('button', { type: 'button', class: 'lb-close', 'aria-label': 'Cerrar', onclick: close }, '×');
+  const dlg = h('div', { class: 'lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': caption, onclick: (e) => e.target === dlg && close() },
+    h('figure', {},
+      h('div', { class: 'lb-stage' },
+        multi ? h('button', { type: 'button', class: 'lb-nav prev', 'aria-label': 'Foto anterior', onclick: () => go(-1) }, '‹') : null,
+        img,
+        multi ? h('button', { type: 'button', class: 'lb-nav next', 'aria-label': 'Foto siguiente', onclick: () => go(1) }, '›') : null),
+      h('figcaption', {}, h('b', {}, caption), count)),
+    closeBtn);
+  let x0 = null;
+  img.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; }, { passive: true });
+  img.addEventListener('touchend', (e) => { if (x0 == null || !multi) return; const dx = e.changedTouches[0].clientX - x0; if (Math.abs(dx) > 40) go(dx < 0 ? 1 : -1); x0 = null; });
+  show();
+  document.addEventListener('keydown', onKey);
+  document.body.style.overflow = 'hidden';
+  document.body.append(dlg);
+  closeBtn.focus();
+}
+
 // ---------- ficha de la moto ----------
 async function viewBike(id) {
   const [{ data: b }, { data: hist }, { data: stats }, { data: docs }, num] = await Promise.all([
@@ -443,7 +473,15 @@ async function viewBike(id) {
           PUBLIC.includes(b.status) ? h('button', { class: 'btn ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           favBtn(b, 'inline')))),
     intro,
-    acc.length ? h('section', { class: 'hist' }, h('h2', {}, 'Accesorios incluidos'), h('ul', { class: 'acc' }, acc.map((a) => h('li', {}, a)))) : null,
+    acc.length ? h('section', { class: 'hist' }, h('h2', {}, 'Accesorios incluidos'),
+      Object.keys(b.accessory_photos || {}).length ? h('p', { class: 'muted acc-hint' }, 'Tocá un accesorio marcado con foto para verlo en la moto.') : null,
+      h('ul', { class: 'acc' }, acc.map((a) => {
+        const ph = ((b.accessory_photos || {})[a] || []).filter((x) => typeof x === 'string' && /^https:\/\//.test(x));
+        return h('li', {}, ph.length
+          ? h('button', { type: 'button', class: 'acc-btn', 'aria-label': `Ver foto: ${a}`, onclick: () => lightbox(ph, a) },
+              h('img', { src: ph[0], alt: '', loading: 'lazy' }), h('span', {}, a), h('small', {}, ph.length > 1 ? `${ph.length} fotos` : 'Ver foto'))
+          : h('span', { class: 'acc-plain' }, a));
+      }))) : null,
     h('section', { class: 'hist', 'aria-labelledby': 'h-hist' },
       h('h2', { id: 'h-hist' }, 'La historia de la moto'),
       hist && hist.length ? h('ol', { class: 'tl' }, hist.map((x, i) => h('li', {},

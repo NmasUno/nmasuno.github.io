@@ -336,3 +336,24 @@ section[id]{scroll-margin-top:150px}
 .intro .video.vertical{aspect-ratio:9/16;max-width:380px;width:100%;justify-self:center}
 .intro .video.vertical.ig{aspect-ratio:auto;height:720px;background:#fff}
 @media (max-width:820px){.intro{grid-template-columns:1fr;padding:22px;gap:20px}.intro .video.vertical.ig{height:640px}}
+/* Accesorios con foto */
+.acc-hint{margin:-6px 0 14px;font-size:14px}
+.acc li:has(.acc-btn),.acc li:has(.acc-plain){list-style:none;margin-left:-20px}
+.acc-btn{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#1b1b1b;border:1px solid var(--line);border-radius:14px;padding:6px 14px 6px 6px;color:var(--text);font:inherit;cursor:pointer;transition:border-color .15s,background .15s}
+.acc-btn:hover,.acc-btn:focus-visible{border-color:var(--green);background:#1f2619}
+.acc-btn img{width:52px;height:52px;border-radius:10px;object-fit:cover;flex:none}
+.acc-btn span{flex:1}
+.acc-btn small{color:var(--green);font-weight:700;font-size:13px;white-space:nowrap}
+.acc-plain{display:block;padding:8px 14px 8px 72px;color:#d6d6d6}
+.acc-plain::before{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:#555;margin:0 12px 2px -18px}
+.lb{position:fixed;inset:0;z-index:50;background:rgba(0,0,0,.92);display:flex;align-items:center;justify-content:center;padding:24px}
+.lb figure{margin:0;display:flex;flex-direction:column;align-items:center;gap:14px;max-width:100%}
+.lb-stage{position:relative;display:flex;align-items:center}
+.lb img{max-width:min(92vw,900px);max-height:78vh;border-radius:16px;object-fit:contain;background:#111}
+.lb figcaption{display:flex;gap:14px;align-items:baseline;color:#eee;text-align:center}
+.lb-count{color:var(--muted);font-size:14px}
+.lb-close{position:absolute;top:16px;right:18px;width:44px;height:44px;border-radius:50%;border:1px solid #444;background:#151515;color:#fff;font-size:26px;line-height:1;cursor:pointer}
+.lb-nav{position:absolute;top:50%;transform:translateY(-50%);width:44px;height:44px;border-radius:50%;border:1px solid #444;background:rgba(20,20,20,.85);color:#fff;font-size:28px;line-height:1;cursor:pointer}
+.lb-nav.prev{left:10px}.lb-nav.next{right:10px}
+.lb-close:hover,.lb-nav:hover{border-color:var(--green);color:var(--green)}
+@media (max-width:600px){.acc-btn small{display:none}.lb{padding:12px}}
