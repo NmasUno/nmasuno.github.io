@@ -324,3 +324,7 @@ input.cb{min-height:auto;width:20px;height:20px;padding:0}
 .stbl td{padding:8px;border-bottom:1px solid #1c1c1c}
 section[id]{scroll-margin-top:150px}
 @media (min-width:900px){section[id]{scroll-margin-top:80px}}
+.thumbs{scrollbar-width:thin;scrollbar-color:#3a3a3a transparent}
+.thumbs::-webkit-scrollbar{height:6px}
+.thumbs::-webkit-scrollbar-track{background:transparent}
+.thumbs::-webkit-scrollbar-thumb{background:#3a3a3a;border-radius:6px}
