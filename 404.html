@@ -28,6 +28,9 @@
   // GitHub Pages muestra esta página para cualquier dirección que no existe.
   // Si es un enlace de la app (/unirse/CODIGO o /evento-qr/CODIGO) abre la app; si no, vuelve a la web.
   (function () {
+    // Link para compartir una moto: /m/ID → ficha de la moto
+    var mb = location.pathname.match(/^\/m\/([0-9a-f-]{36})\/?$/i);
+    if (mb) { location.replace('/#/moto/' + mb[1]); return; }
     var m = location.pathname.match(/^\/(unirse|evento-qr)\/([A-Za-z0-9]{6,8})\/?$/);
     if (!m) { location.replace('/'); return; }
     var kind = m[1], code = m[2].toUpperCase();

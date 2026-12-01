@@ -123,9 +123,39 @@ async function whatsapp() {
 }
 function contactBtn(num, bike, cls = 'btn') {
   if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por Instagram');
-  const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''} del garage N+1 (${location.origin}${location.pathname}#/moto/${bike.id})` : 'Hola, quiero consultar por las motos del garage N+1';
-  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por WhatsApp');
+  const msg = bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''}${bike.price_gs ? ' (' + gs(bike.price_gs) + ')' : ''} que vi en el Garage N+1: ${shareUrl(bike)}` : 'Hola, quiero consultar por las motos del garage N+1';
+  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener', onclick: () => bike && track(bike.id, 'whatsapp') }, ico(''), 'Consultar por WhatsApp');
 }
+
+// ---------- estadísticas y compartir ----------
+function track(id, kind) {
+  try {
+    const key = `t:${kind}:${id}`;
+    if (kind === 'view' && sessionStorage.getItem(key)) return; // una visita por sesión
+    sessionStorage.setItem(key, '1');
+  } catch (e) { /* sin almacenamiento: igual se registra */ }
+  sb.rpc('garage_track', { p_bike: id, p_kind: kind }).then(() => {}, () => {});
+}
+const shareUrl = (b) => `${location.origin}/m/${b.id}`;
+const shareText = (b) => `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}${b.price_gs ? ' · ' + gs(b.price_gs) : ''} en el Garage N+1`;
+async function shareBike(b) {
+  const url = shareUrl(b), text = shareText(b);
+  track(b.id, 'share');
+  if (navigator.share) {
+    try { await navigator.share({ title: `${b.brand} ${b.model} · Garage N+1`, text, url }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  const close = () => dlg.remove();
+  const copy = async () => { try { await navigator.clipboard.writeText(url); toast('Link copiado'); } catch (e) { prompt('Copiá el link:', url); } close(); };
+  const dlg = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Compartir moto', onclick: (e) => e.target === dlg && close() },
+    h('div', { class: 'sheet-box' },
+      h('b', {}, `Compartir ${b.brand} ${b.model}`),
+      h('a', { class: 'btn', href: `https://wa.me/?text=${encodeURIComponent(text + ' ' + url)}`, target: '_blank', rel: 'noopener', onclick: close }, ico(''), 'Por WhatsApp'),
+      h('a', { class: 'btn ghost', href: `https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(url)}`, target: '_blank', rel: 'noopener', onclick: close }, 'Por Facebook'),
+      h('button', { class: 'btn ghost', type: 'button', onclick: copy }, 'Copiar link'),
+      h('button', { class: 'linkbtn', type: 'button', onclick: close }, 'Cerrar')));
+  document.body.append(dlg);
+}
+const statsLine = (st) => st ? `${st.views} visitas (${st.views_7d} esta semana) · ${st.whatsapp} consultas por WhatsApp · ${st.shares} veces compartida · ${st.favs} en favoritas` : 'Todavía sin datos';
 
 // ---------- cuenta (cualquiera con cuenta de la app puede entrar) ----------
 const ACC = { session: null, role: 'anon', name: '', favs: new Set() };
@@ -212,7 +242,45 @@ function loginForm(next = location.hash || '#/', why = '') {
 }
 
 // ---------- inicio ----------
-let filtro = 'todas';
+// Filtros del buscador (se mantienen mientras navegás)
+const F = { q: '', brand: '', kind: '', price: '', year: '', km: '', sort: 'dest' };
+const PRICE_OPTS = [['', 'Cualquier precio'], ['10000000', 'Hasta Gs. 10 millones'], ['20000000', 'Hasta Gs. 20 millones'], ['35000000', 'Hasta Gs. 35 millones'], ['50000000', 'Hasta Gs. 50 millones'], ['80000000', 'Hasta Gs. 80 millones']];
+const YEAR_OPTS = [['', 'Cualquier año'], ['2022', '2022 o más nueva'], ['2020', '2020 o más nueva'], ['2018', '2018 o más nueva'], ['2015', '2015 o más nueva'], ['2010', '2010 o más nueva']];
+const KM_OPTS = [['', 'Cualquier kilometraje'], ['5000', 'Hasta 5.000 km'], ['10000', 'Hasta 10.000 km'], ['20000', 'Hasta 20.000 km'], ['40000', 'Hasta 40.000 km']];
+const SORT_OPTS = [['dest', 'Destacadas primero'], ['new', 'Más nuevas en el garage'], ['cheap', 'Precio: menor a mayor'], ['exp', 'Precio: mayor a menor'], ['km', 'Menos kilómetros'], ['year', 'Año más nuevo']];
+const norm = (t) => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function applyF(list) {
+  const q = norm(F.q).split(/\s+/).filter(Boolean);
+  const out = list.filter((b) => {
+    const txt = norm(`${b.brand} ${b.model} ${b.year || ''} ${KINDS[b.kind] || ''}`);
+    if (q.length && !q.every((w) => txt.includes(w))) return false;
+    if (F.brand && norm(b.brand) !== F.brand) return false;
+    if (F.kind && b.kind !== F.kind) return false;
+    if (F.price && !(b.price_gs && b.price_gs <= Number(F.price))) return false;
+    if (F.year && !(b.year && b.year >= Number(F.year))) return false;
+    if (F.km && !(b.km != null && b.km <= Number(F.km))) return false;
+    return true;
+  });
+  const P = (b) => b.price_gs || Number.MAX_SAFE_INTEGER;
+  const S = { dest: (a, b) => ORDER[a.featured] - ORDER[b.featured], new: (a, b) => (b.created_at || '').localeCompare(a.created_at || ''), cheap: (a, b) => P(a) - P(b), exp: (a, b) => (b.price_gs || 0) - (a.price_gs || 0), km: (a, b) => (a.km ?? 1e9) - (b.km ?? 1e9), year: (a, b) => (b.year || 0) - (a.year || 0) };
+  return out.sort(S[F.sort] || S.dest);
+}
+const activeF = () => ['q', 'brand', 'kind', 'price', 'year', 'km'].filter((k) => F[k]).length;
+function filterBar(list, onChange) {
+  const brands = [...new Map(list.map((b) => [norm(b.brand), b.brand])).entries()].sort((a, b) => a[1].localeCompare(b[1]));
+  const kinds = [...new Set(list.map((b) => b.kind))];
+  const sel = (key, label, opts) => h('label', { class: 'fsel' }, h('span', {}, label),
+    h('select', { onchange: (e) => { F[key] = e.target.value; onChange(); } }, opts.map(([v, t]) => h('option', { value: v, selected: F[key] === v }, t))));
+  const more = h('div', { class: 'fmore' + (activeF() > (F.q ? 1 : 0) || F.sort !== 'dest' ? ' open' : '') },
+    sel('brand', 'Marca', [['', 'Todas las marcas'], ...brands]),
+    sel('kind', 'Tipo', [['', 'Todos los tipos'], ...kinds.map((k) => [k, KINDS[k] || k])]),
+    sel('price', 'Precio', PRICE_OPTS), sel('year', 'Año', YEAR_OPTS), sel('km', 'Kilómetros', KM_OPTS), sel('sort', 'Ordenar', SORT_OPTS));
+  let t;
+  const input = h('input', { type: 'search', placeholder: 'Marca o modelo (ej: Duke)', value: F.q, 'aria-label': 'Buscar motos', oninput: (e) => { clearTimeout(t); t = setTimeout(() => { F.q = e.target.value; onChange(); }, 200); } });
+  const toggle = h('button', { class: 'btn small ghost', type: 'button', 'aria-expanded': String(more.classList.contains('open')), onclick: () => { more.classList.toggle('open'); toggle.setAttribute('aria-expanded', String(more.classList.contains('open'))); } }, 'Filtros');
+  return h('div', { class: 'fbar' }, h('div', { class: 'fsearch' }, input, toggle), more);
+}
+function clearF() { Object.assign(F, { q: '', brand: '', kind: '', price: '', year: '', km: '', sort: 'dest' }); }
 const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
 const LIST_FIELDS = 'id,brand,model,year,km,price_gs,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,created_at';
 async function viewHome(scrollTo) {
@@ -225,20 +293,23 @@ async function viewHome(scrollTo) {
   const all = bikes || [];
   const enVenta = all.filter((b) => b.status !== 'vendida').sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
   const vendidas = all.filter((b) => b.status === 'vendida').slice(0, 8);
-  const kinds = ['todas', ...new Set(enVenta.map((b) => b.kind))];
+  const count = h('p', { class: 'fcount', 'aria-live': 'polite' });
   // Dos vitrinas: las motos propias de N+1 y las de vendedores (verificadas por N+1)
   const gridN1 = h('div', { class: 'grid' });
   const gridPart = h('div', { class: 'grid' });
   const pintar = () => {
-    const pasa = (b) => filtro === 'todas' || b.kind === filtro;
-    const n1 = enVenta.filter((b) => b.owner_type !== 'particular' && pasa(b));
-    const part = enVenta.filter((b) => b.owner_type === 'particular' && pasa(b));
+    const vis = applyF(enVenta);
+    const n1 = vis.filter((b) => b.owner_type !== 'particular');
+    const part = vis.filter((b) => b.owner_type === 'particular');
+    const nF = activeF();
+    const limpiar = (t) => h('button', { class: 'linkbtn', type: 'button', onclick: () => { clearF(); viewHome('buscar'); } }, t);
+    count.replaceChildren(nF ? `${vis.length} ${vis.length === 1 ? 'moto coincide' : 'motos coinciden'} con tu búsqueda · ` : `${enVenta.length} ${enVenta.length === 1 ? 'moto' : 'motos'} en venta`, nF ? limpiar('Limpiar filtros') : '');
+    const noMatch = (who) => h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, `Ninguna moto ${who} coincide`), 'Probá con otros filtros o ', limpiar('limpialos'), '.');
     gridN1.replaceChildren(...(error ? [h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', {}, 'No pudimos cargar las motos'), 'Revisá tu conexión y recargá la página.')]
-      : n1.length ? n1.map(card) : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, las motos de N+1'), 'El garage N+1 va a publicar acá sus motos propias.')]));
-    gridPart.replaceChildren(...(error ? [] : part.length ? part.map(card) : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Todavía no hay motos de vendedores'), '¿Querés vender la tuya? ', h('a', { href: '#/vender' }, 'Publicala con N+1'), '.')]));
+      : n1.length ? n1.map(card) : nF ? [noMatch('de N+1')] : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, las motos de N+1'), 'El garage N+1 va a publicar acá sus motos propias.')]));
+    gridPart.replaceChildren(...(error ? [] : part.length ? part.map(card) : nF ? [noMatch('de vendedores')] : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Todavía no hay motos de vendedores'), '¿Querés vender la tuya? ', h('a', { href: '#/vender' }, 'Publicala con N+1'), '.')]));
   };
-  const chips = h('div', { class: 'chips', role: 'group', 'aria-label': 'Filtrar por tipo' },
-    kinds.length > 2 ? kinds.map((k) => h('button', { class: 'chip', 'aria-pressed': String(filtro === k), onclick: (e) => { filtro = k; chips.querySelectorAll('.chip').forEach((c) => c.setAttribute('aria-pressed', String(c === e.currentTarget))); pintar(); } }, k === 'todas' ? 'Todas' : KINDS[k])) : null);
+  const bar = filterBar(enVenta, () => pintar());
   pintar();
   $main.replaceChildren(
     S.aviso ? h('div', { class: 'aviso', role: 'note' }, h('div', { class: 'wrap' }, S.aviso)) : '',
@@ -247,8 +318,9 @@ async function viewHome(scrollTo) {
       h('h1', {}, S.hero_titulo + ' ', h('em', {}, S.hero_verde)),
       h('p', {}, S.hero_texto),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/#motos' }, 'Ver motos en venta'), h('a', { class: 'btn ghost', href: '#/vender' }, 'Vender mi moto')))),
+    h('section', { class: 'sec fsec', id: 'buscar' }, h('div', { class: 'wrap' }, h('h2', { class: 'fh' }, 'Buscá tu próxima moto'), bar, count)),
     h('section', { class: 'sec', id: 'motos' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DEL GARAGE N+1'), h('h2', {}, 'Motos de N+1')), chips),
+      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DEL GARAGE N+1'), h('h2', {}, 'Motos de N+1'))),
       gridN1)),
     h('section', { class: 'sec', id: 'vendedores' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DE LA COMUNIDAD · VERIFICADAS POR N+1'), h('h2', {}, 'Motos de vendedores')),
@@ -308,6 +380,7 @@ async function viewBike(id) {
     return;
   }
   setTitle(`${b.brand} ${b.model}`);
+  if (PUBLIC.includes(b.status)) track(b.id, 'view');
   const main = photoBox(b.photos[0], `${b.brand} ${b.model}`, badgesFor(b));
   const thumbs = h('div', { class: 'thumbs' });
   b.photos.forEach((u, i) => thumbs.append(h('button', { 'aria-label': `Ver foto ${i + 1}`, 'aria-current': String(i === 0), onclick: (e) => {
@@ -333,6 +406,7 @@ async function viewBike(id) {
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
           h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')),
           st && Number(st.rides) > 0 ? h('div', { class: 'stat' }, h('b', {}, String(st.rides)), h('span', {}, 'rodadas con N+1')) : null),
+        st && Number(st.km) > 0 ? h('div', { class: 'br-km' }, h('img', { src: 'icon.png', alt: '' }), h('div', {}, h('b', {}, `Esta moto rodó ${Number(st.km).toLocaleString('es-PY')} km con Beyond Roads`), h('span', {}, 'Kilómetros reales registrados por su dueño con la app de la comunidad N+1.'))) : null,
         verified.length ? h('div', { class: 'checks', 'aria-label': 'Documentación verificada por N+1' },
           h('b', {}, 'Documentación verificada por N+1'),
           h('ul', {}, verified.filter((k) => k !== 'contrato_firmado').map((k) => h('li', {}, '✓ ' + DOCS[k])), verified.includes('contrato_firmado') ? h('li', {}, '✓ Publicación con contrato firmado') : null)) : null,
@@ -340,6 +414,7 @@ async function viewBike(id) {
         h('div', { class: 'row' },
           b.status !== 'vendida' ? contactBtn(num, b) : null,
           youtubeLink(b.description) ? h('a', { class: 'btn ghost', href: youtubeLink(b.description), target: '_blank', rel: 'noopener' }, ico(''), 'Ver en YouTube') : null,
+          PUBLIC.includes(b.status) ? h('button', { class: 'btn ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           favBtn(b, 'inline')))),
     youtubeId(b.description) ? h('div', { class: 'video' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${youtubeId(b.description)}?rel=0`, title: `Video de la ${b.brand} ${b.model}`, loading: 'lazy', allow: 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' })) : null,
     acc.length ? h('section', { class: 'hist' }, h('h2', {}, 'Accesorios incluidos'), h('ul', { class: 'acc' }, acc.map((a) => h('li', {}, a)))) : null,
@@ -401,7 +476,8 @@ async function viewMyBikes() {
   if (!ACC.session) return loginForm('#/mis-motos', 'Entrá con tu cuenta de la app para ver tus motos.');
   const { data: bikes } = await sb.from('garage_bikes').select('*').eq('seller_id', ACC.session.user.id).order('created_at', { ascending: false });
   const ids = (bikes || []).map((b) => b.id);
-  const { data: docs } = ids.length ? await sb.from('garage_docs').select('garage_bike_id,kind,verified').in('garage_bike_id', ids) : { data: [] };
+  const [{ data: docs }, { data: stats }] = ids.length ? await Promise.all([sb.from('garage_docs').select('garage_bike_id,kind,verified').in('garage_bike_id', ids), sb.rpc('garage_stats')]) : [{ data: [] }, { data: [] }];
+  const statOf = (id) => (stats || []).find((x) => x.garage_bike_id === id);
   $main.replaceChildren(h('div', { class: 'wrap panel' },
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'TU CUENTA'), h('h1', { class: 'page-title' }, 'Mis motos en venta')), h('a', { class: 'btn', href: '#/mis-motos/nueva' }, '+ Cargar una moto')),
     bikes && bikes.length ? bikes.map((b) => {
@@ -412,9 +488,12 @@ async function viewMyBikes() {
           h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`), h('span', { class: 'muted' }, `${STATUS[b.status]} · ${gs(b.price_gs) || 'sin precio'}${b.featured !== 'ninguno' ? ' · ★ ' + PLANS[b.featured] + (b.featured_until ? ' hasta ' + fecha(b.featured_until) : '') : ''}`))),
         h('ol', { class: 'stepper' }, SELLER_STEPS.map(([t, ok]) => h('li', { class: ok(b, d) ? 'done' : '' }, t))),
         h('p', { class: 'next' }, nextStepText(b, d)),
+        PUBLIC.includes(b.status) ? h('p', { class: 'muted small' }, 'Estadísticas: ' + statsLine(statOf(b.id))) : null,
+        b.bike_id ? h('p', { class: 'muted small' }, 'Publicada desde la app Beyond Roads: los kilómetros que rodaste se muestran en la ficha.') : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? h('a', { class: 'btn small', href: `#/mis-motos/${b.id}` }, 'Editar y documentos') : null,
           ['contrato', 'venta', 'reservada', 'vendida'].includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/contrato/${b.id}` }, 'Ver contrato') : null,
+          PUBLIC.includes(b.status) ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           PUBLIC.includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver publicación') : h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Vista previa'),
           ['venta', 'reservada'].includes(b.status) && b.featured === 'ninguno' ? h('a', { class: 'btn small ghost', href: `#/mis-motos/${b.id}#destacar` }, '★ Destacar') : null,
           ['rechazada', 'retirada'].includes(b.status) ? h('button', { class: 'btn small', onclick: async () => {
@@ -910,9 +989,10 @@ async function viewTeam() {
     return;
   }
   const isAdmin = ACC.role === 'admin';
-  const [{ data: bikes }, { data: team }] = await Promise.all([
-    sb.from('garage_bikes').select('id,brand,model,year,price_gs,status,photos,featured,featured_until,promo_requested,owner_type,updated_at').order('updated_at', { ascending: false }),
+  const [{ data: bikes }, { data: team }, { data: stats }] = await Promise.all([
+    sb.from('garage_bikes').select('id,brand,model,year,price_gs,status,photos,featured,featured_until,promo_requested,owner_type,updated_at,bike_id').order('updated_at', { ascending: false }),
     sb.rpc('garage_team_list'),
+    sb.rpc('garage_stats'),
   ]);
   const all = bikes || [];
   const pend = all.filter((b) => ['revision', 'contrato'].includes(b.status) || b.promo_requested);
@@ -934,10 +1014,11 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
+    statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular').length})`),
       all.some((b) => b.owner_type !== 'particular') ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular').map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
     h('div', { class: 'box', id: 'p-vend' }, h('h2', {}, `Motos de vendedores (${all.filter((b) => b.owner_type === 'particular').length})`),
@@ -946,6 +1027,25 @@ async function viewTeam() {
   if (isAdmin) sections.push(await textsBox(), await legalBox(), teamBox(team));
   else sections.push(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));
   $main.replaceChildren(h('div', { class: 'wrap panel' }, sections));
+}
+function statsBox(all, stats) {
+  const pub = all.filter((b) => PUBLIC.includes(b.status) && b.status !== 'vendida');
+  const S = (id) => stats.find((x) => x.garage_bike_id === id) || { views: 0, views_7d: 0, whatsapp: 0, whatsapp_7d: 0, shares: 0, favs: 0 };
+  const sum = (k) => pub.reduce((a, b) => a + Number(S(b.id)[k] || 0), 0);
+  const rows = pub.map((b) => ({ b, s: S(b.id) })).sort((a, c) => Number(c.s.views) - Number(a.s.views));
+  const n = (v) => Number(v || 0).toLocaleString('es-PY');
+  return h('div', { class: 'box', id: 'p-stats' },
+    h('h2', {}, 'Estadísticas de las motos publicadas'),
+    h('div', { class: 'kpis' },
+      [['Visitas', sum('views'), `${n(sum('views_7d'))} esta semana`], ['Consultas por WhatsApp', sum('whatsapp'), `${n(sum('whatsapp_7d'))} esta semana`], ['Veces compartidas', sum('shares'), ''], ['En favoritas', sum('favs'), '']]
+        .map(([t, v, sub]) => h('div', { class: 'kpi' }, h('b', {}, n(v)), h('span', {}, t), sub ? h('small', {}, sub) : null))),
+    rows.length ? h('div', { class: 'tablewrap' }, h('table', { class: 'stbl' },
+      h('thead', {}, h('tr', {}, ['Moto', 'Visitas', 'Semana', 'WhatsApp', 'Compartida', 'Favoritas', 'Consulta cada'].map((t) => h('th', {}, t)))),
+      h('tbody', {}, rows.map(({ b, s }) => h('tr', {},
+        h('td', {}, h('a', { href: `#/moto/${b.id}` }, `${b.brand} ${b.model}`), b.bike_id ? h('small', { class: 'muted' }, ' · desde la app') : null),
+        h('td', {}, n(s.views)), h('td', {}, n(s.views_7d)), h('td', {}, n(s.whatsapp)), h('td', {}, n(s.shares)), h('td', {}, n(s.favs)),
+        h('td', {}, Number(s.whatsapp) ? `${Math.round(Number(s.views) / Number(s.whatsapp))} visitas` : '—')))))) : h('p', { class: 'muted' }, 'Cuando haya motos publicadas, acá vas a ver cuánta gente las mira y consulta.'),
+    h('p', { class: 'muted small' }, 'Tip: si una moto tiene muchas visitas pero pocas consultas, puede que el precio esté alto o falten fotos. No se cuentan las visitas del equipo ni del propio vendedor.'));
 }
 async function textsBox() {
   SETTINGS = null;
