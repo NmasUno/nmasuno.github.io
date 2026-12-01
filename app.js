@@ -76,6 +76,18 @@ function youtubeId(text) {
   const m = (text || '').match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^\s]*&)?v=|shorts\/|live\/|embed\/))([A-Za-z0-9_-]{11})/);
   return m ? m[1] : null;
 }
+// Video de presentación: Instagram, YouTube o TikTok -> datos para incrustar
+function videoInfo(url) {
+  if (!url) return null;
+  let m = url.match(/instagram\.com\/(?:[\w.]+\/)?(reels?|p|tv)\/([\w-]+)/i);
+  if (m) { const r = m[1].toLowerCase().startsWith('reel'); return { net: 'Instagram', icon: '\uf3f9', vertical: r, src: `https://www.instagram.com/${r ? 'reel' : 'p'}/${m[2]}/embed/`, url }; }
+  const yt = youtubeId(url);
+  if (yt) return { net: 'YouTube', icon: '\uf42c', vertical: /\/shorts\//.test(url), src: `https://www.youtube-nocookie.com/embed/${yt}?rel=0`, url };
+  m = url.match(/tiktok\.com\/@[\w.-]+\/video\/(\d+)/i);
+  if (m) return { net: 'TikTok', icon: '\uf418', vertical: true, src: `https://www.tiktok.com/embed/v2/${m[1]}`, url };
+  if (/^https:\/\/([a-z0-9-]+\.)*tiktok\.com\//i.test(url)) return { net: 'TikTok', icon: '\uf418', vertical: true, src: null, url };
+  return null;
+}
 const youtubeLink = (text) => ((text || '').match(/https?:\/\/(?:www\.|m\.)?(?:youtube\.com|youtu\.be)\/[^\s]+/) || [])[0] || null;
 /** Texto con los links convertidos en enlaces (sin HTML: seguro) */
 function linkify(text) {
@@ -397,6 +409,15 @@ async function viewBike(id) {
   const services = (hist || []).filter((x) => ['service', 'aceite', 'cubiertas', 'reparacion'].includes(x.kind)).length;
   const acc = (b.accessories || '').split('\n').map((x) => x.trim()).filter(Boolean);
   const notPublic = !PUBLIC.includes(b.status);
+  const vid = videoInfo(b.video_url) || videoInfo(youtubeLink(b.description));
+  const intro = vid ? h('section', { class: 'intro', id: 'presentacion', 'aria-labelledby': 'h-intro' },
+    h('div', { class: 'intro-txt' },
+      h('span', { class: 'kicker' }, 'PRESENTACIÓN'),
+      h('h2', { id: 'h-intro' }, `Conocé la ${b.brand} ${b.model}`),
+      h('p', {}, `Mirá la moto en video antes de consultar. Publicado en ${vid.net}.`),
+      h('a', { class: 'btn ghost', href: vid.url, target: '_blank', rel: 'noopener' }, ico(vid.icon), `Ver en ${vid.net}`)),
+    vid.src ? h('div', { class: 'video' + (vid.vertical ? ' vertical' : '') + (vid.net === 'Instagram' ? ' ig' : '') },
+      h('iframe', { src: vid.src, title: `Video de la ${b.brand} ${b.model}`, loading: 'lazy', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, scrolling: 'no', referrerpolicy: 'strict-origin-when-cross-origin' })) : null) : null;
   $main.replaceChildren(h('div', { class: 'wrap' },
     h('a', { class: 'back', href: '#/' }, '← Volver al garage'),
     notPublic ? h('div', { class: 'note' }, `Vista previa: esta moto todavía no se ve en la web (${STATUS[b.status]}).`) : null,
@@ -409,7 +430,7 @@ async function viewBike(id) {
         h('p', { class: 'price' }, b.status === 'vendida' ? 'Vendida' : priceTxt(b) || 'Consultar precio'),
         h('div', { class: 'stats' },
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
-          h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')),
+          services > 0 ? h('div', { class: 'stat' }, h('b', {}, String(services)), h('span', {}, services === 1 ? 'service registrado' : 'services registrados')) : null,
           st && Number(st.rides) > 0 ? h('div', { class: 'stat' }, h('b', {}, String(st.rides)), h('span', {}, 'rodadas con N+1')) : null),
         st && Number(st.km) > 0 ? h('div', { class: 'br-km' }, h('img', { src: 'icon.png', alt: '' }), h('div', {}, h('b', {}, `Esta moto rodó ${Number(st.km).toLocaleString('es-PY')} km con Beyond Roads`), h('span', {}, 'Kilómetros reales registrados por su dueño con la app de la comunidad N+1.'))) : null,
         verified.length ? h('div', { class: 'checks', 'aria-label': 'Documentación verificada por N+1' },
@@ -418,10 +439,10 @@ async function viewBike(id) {
         b.description ? h('p', { class: 'desc' }, linkify(b.description)) : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? contactBtn(num, b) : null,
-          youtubeLink(b.description) ? h('a', { class: 'btn ghost', href: youtubeLink(b.description), target: '_blank', rel: 'noopener' }, ico(''), 'Ver en YouTube') : null,
+          vid ? h('a', { class: 'btn ghost', href: '#presentacion', onclick: (e) => { e.preventDefault(); document.getElementById('presentacion').scrollIntoView({ behavior: 'smooth' }); } }, 'Ver presentación') : null,
           PUBLIC.includes(b.status) ? h('button', { class: 'btn ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           favBtn(b, 'inline')))),
-    youtubeId(b.description) ? h('div', { class: 'video' }, h('iframe', { src: `https://www.youtube-nocookie.com/embed/${youtubeId(b.description)}?rel=0`, title: `Video de la ${b.brand} ${b.model}`, loading: 'lazy', allow: 'accelerometer; encrypted-media; gyroscope; picture-in-picture; fullscreen', allowfullscreen: true, referrerpolicy: 'strict-origin-when-cross-origin' })) : null,
+    intro,
     acc.length ? h('section', { class: 'hist' }, h('h2', {}, 'Accesorios incluidos'), h('ul', { class: 'acc' }, acc.map((a) => h('li', {}, a)))) : null,
     h('section', { class: 'hist', 'aria-labelledby': 'h-hist' },
       h('h2', { id: 'h-hist' }, 'La historia de la moto'),
@@ -538,10 +559,12 @@ async function viewEditor(id, mode) {
     price: h('input', { id: 'f-price', type: 'number', min: 0, step: 1, value: b.price_usd ?? b.price_gs ?? '', placeholder: '45000000', required: !team }),
     cur: h('select', { id: 'f-cur' }, h('option', { value: 'PYG', selected: !b.price_usd }, 'Guaraníes (Gs.)'), h('option', { value: 'USD', selected: !!b.price_usd }, 'Dólares (USD)')),
     kind: h('select', { id: 'f-kind' }, Object.entries(KINDS).map(([k, v]) => h('option', { value: k, selected: b.kind === k }, v))),
-    desc: h('textarea', { id: 'f-desc', maxlength: 3000, placeholder: 'Estado, mantenimiento, motivo de venta… Si tenés un video en YouTube, pegá el link acá.' }),
+    desc: h('textarea', { id: 'f-desc', maxlength: 3000, placeholder: 'Estado, mantenimiento, motivo de venta…' }),
+    video: h('input', { id: 'f-video', type: 'url', maxlength: 300, placeholder: 'https://www.instagram.com/reel/…' }),
     acc: h('textarea', { id: 'f-acc', maxlength: 1500, placeholder: 'Un accesorio por línea, por ejemplo:\nEscape deportivo\nCasco incluido\nBaúl trasero' }),
   };
   f.desc.value = b.description || '';
+  f.video.value = b.video_url || '';
   f.acc.value = b.accessories || '';
   const t = team ? {
     status: h('select', { id: 'f-status' }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: b.status === k }, v))),
@@ -591,8 +614,9 @@ async function viewEditor(id, mode) {
   const form = h('form', { class: 'box form', onsubmit: async (e) => {
     e.preventDefault();
     err.textContent = '';
-    const row = { brand: f.brand.value.trim(), model: f.model.value.trim(), year: num(f.year), km: num(f.km), price_gs: f.cur.value === 'USD' ? null : num(f.price), price_usd: f.cur.value === 'USD' ? num(f.price) : null, kind: f.kind.value, description: f.desc.value.trim(), accessories: f.acc.value.trim(), photos };
+    const row = { brand: f.brand.value.trim(), model: f.model.value.trim(), year: num(f.year), km: num(f.km), price_gs: f.cur.value === 'USD' ? null : num(f.price), price_usd: f.cur.value === 'USD' ? num(f.price) : null, kind: f.kind.value, description: f.desc.value.trim(), video_url: f.video.value.trim() || null, accessories: f.acc.value.trim(), photos };
     if (!row.brand || !row.model) return (err.textContent = 'Falta la marca o el modelo.');
+    if (row.video_url && !videoInfo(row.video_url)) return (err.textContent = 'El link del video tiene que ser de Instagram, YouTube o TikTok (empieza con https://).');
     if (!team && !photos.length) return (err.textContent = 'Subí al menos una foto de la moto.');
     if (team) Object.assign(row, {
       status: t.status.value, owner_type: t.owner.value, featured: t.featured.value,
@@ -618,7 +642,8 @@ async function viewEditor(id, mode) {
     h('label', { for: 'f-brand' }, 'Marca', f.brand), h('label', { for: 'f-model' }, 'Modelo', f.model),
     h('label', { for: 'f-year' }, 'Año', f.year), h('label', { for: 'f-km' }, 'Kilómetros', f.km),
     h('label', { for: 'f-price' }, 'Precio', f.price), h('label', { for: 'f-cur' }, 'Moneda', f.cur), h('label', { for: 'f-kind' }, 'Tipo', f.kind),
-    h('label', { class: 'full', for: 'f-desc' }, 'Descripción (si pegás el link del video de YouTube, se muestra en la publicación)', f.desc),
+    h('label', { class: 'full', for: 'f-desc' }, 'Descripción', f.desc),
+    h('label', { class: 'full', for: 'f-video' }, 'Video o historia de la moto (opcional): link de Instagram, YouTube o TikTok. Se muestra como presentación en la publicación.', f.video),
     h('label', { class: 'full', for: 'f-acc' }, 'Accesorios incluidos (uno por línea)', f.acc),
     h('div', { class: 'full' }, h('label', { for: 'f-files' }, 'Fotos (hasta 12; la primera es la portada)', fileIn), h('div', { style: 'margin-top:10px' }, photoWrap)),
     team ? [
