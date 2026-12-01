@@ -107,8 +107,8 @@ const busy = (btn, on) => (on ? btn.setAttribute('aria-busy', 'true') : btn.remo
 // ---------- ajustes que editan los administradores ----------
 const DEF = {
   aviso: '',
-  hero_titulo: 'Motos con historia.',
-  hero_verde: 'Rutas sin fin.',
+  hero_titulo: 'No es suficiente ser bueno,',
+  hero_verde: 'si puedes ser N+1.',
   hero_texto: 'Comprá y vendé motos con la confianza de N+1: cada publicación tiene su historia y su documentación verificada por el equipo.',
   cta_titulo: '¿Te gustó alguna?',
   cta_texto: 'Escribinos y te contamos todo sobre la moto. Te responde una persona del equipo N+1.',
@@ -263,7 +263,7 @@ function loginForm(next = location.hash || '#/', why = '', mode = 'login') {
       if (location.hash === next) route(); else location.hash = next;
     } },
       h('h2', { class: 'full' }, 'Entrá a tu cuenta N+1'), tabs,
-      h('p', { class: 'muted full', style: 'margin:0' }, why || 'Es la misma cuenta de la app N+1. ¿Todavía no tenés? Tocá "Crear cuenta".'),
+      h('p', { class: 'muted full', style: 'margin:0' }, why || '¿Ya usás la app N+1? Entrá con el mismo correo y contraseña. ¿Todavía no tenés cuenta? Tocá "Crear cuenta".'),
       h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
       h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
       err, h('div', { class: 'full' }, btn));
@@ -316,7 +316,7 @@ const ID_STATUS = { pendiente: 'Falta completar', enviada: 'En revisión por el 
 const ID_PARTS = [
   ['id_front', 'Cédula: frente', 'Foto nítida del frente, con los 4 bordes visibles y sin reflejos.'],
   ['id_back', 'Cédula: dorso', 'Foto nítida del dorso, con los 4 bordes visibles.'],
-  ['selfie', 'Selfie con tu cédula', 'Tu cara y la cédula (del lado de la foto) juntas en la misma imagen, bien iluminadas.'],
+  ['selfie', 'Selfie con tu cédula', 'Tu cara y la cédula (del lado de la foto) juntas en la misma imagen, bien iluminadas. Se usa solo para confirmar que sos el titular de la cédula.'],
 ];
 async function mySeller() {
   if (!ACC.session) return null;
@@ -332,7 +332,7 @@ async function signedImg(path, alt) {
 }
 async function viewVerify() {
   setTitle('Verificación de vendedor');
-  if (!ACC.session) return loginForm('#/vendedor', 'Para vender tu moto, creá tu cuenta o entrá con la que ya tenés.', 'signup');
+  if (!ACC.session) return loginForm('#/vendedor', 'Para vender tu moto, creá tu cuenta. Si ya usás la app N+1, tocá "Entrar" y usá esa misma cuenta.', 'signup');
   const uid = ACC.session.user.id;
   const sr = await mySeller();
   const err = h('p', { class: 'err full', role: 'alert' });
@@ -396,8 +396,15 @@ async function viewVerify() {
       h('p', { style: 'margin:0' }, sr?.status === 'aprobada' ? 'Tu identidad está verificada. Ya podés publicar tus motos.'
         : sr?.status === 'enviada' ? 'Recibimos tus datos. Mientras el equipo los revisa, ya podés cargar tu moto.'
         : sr?.status === 'rechazada' ? `El equipo pidió: ${sr.review_note || 'revisá tus fotos'}. Corregí y guardá de nuevo.`
-        : 'Para vender en el garage necesitamos verificar que sos vos: tus datos, foto de tu cédula de los dos lados y una selfie con la cédula.'),
-      h('p', { class: 'muted small', style: 'margin:0' }, 'Tus fotos y tu número de cédula son privados: solo los ve el equipo de N+1 para verificarte y armar el contrato. Nunca se muestran en la web.')),
+        : sr ? 'Para vender en el garage necesitamos verificar que sos vos: tus datos, foto de tu cédula de los dos lados y una selfie con la cédula.'
+        : 'Entraste con tu cuenta de la app N+1. Para vender, completá tus datos de vendedor y verificá tu identidad: foto de tu cédula de los dos lados y una selfie con la cédula.'),
+      h('div', { class: 'idnote' },
+        h('b', {}, 'Para qué usamos tus fotos'),
+        h('ul', {},
+          h('li', {}, 'La foto de tu cédula (frente y dorso) y la selfie con la cédula se usan únicamente para confirmar tu identidad: que sos la persona que figura en la cédula.'),
+          h('li', {}, 'No se publican en la web, no se comparten con terceros y no se usan para publicidad ni para ningún otro fin.'),
+          h('li', {}, 'Solo las ve el equipo de N+1 que verifica a los vendedores. Tu nombre y número de cédula se usan además para completar el contrato.'),
+          h('li', {}, 'Podés pedir que las borremos cuando dejes de vender en el garage.')))),
     form));
   window.scrollTo(0, 0);
 }
@@ -671,7 +678,7 @@ async function viewSell() {
   const S = await settings();
   const pct = S.comision_pct ? `${S.comision_pct}%` : 'un porcentaje';
   const steps = [
-    ['Creá tu cuenta y verificá tu identidad', 'Aceptás nuestras políticas y subís tu cédula (frente y dorso) y una selfie con la cédula. Es privado: solo lo ve el equipo de N+1.'],
+    ['Creá tu cuenta y verificá tu identidad', 'Creás tu cuenta (o entrás con la de la app N+1), aceptás nuestras políticas y subís tu cédula (frente y dorso) y una selfie con la cédula. La selfie es solo para confirmar que sos el titular de la cédula: no se publica ni se comparte.'],
     ['Cargá tu moto', 'Datos, precio, accesorios, fotos y, si tenés, el link de un video de Instagram, YouTube o TikTok.'],
     ['Subí la documentación', 'Cédula verde, habilitación y título o factura. Es privada: solo la ve el equipo de N+1.'],
     ['Revisión del equipo', 'Verificamos los datos y los papeles. Si falta algo, te avisamos en tu panel.'],
@@ -1436,14 +1443,14 @@ async function route() {
     else if (p[0] === 'equipo' && p[1] === 'moto' && p[2]) await viewEditor(p[2], 'team');
     else if (p[0] === 'equipo' && p[1] === 'vendedor' && p[2]) await viewSellerReview(p[2]);
     else if (p[0] === 'vendedor') await viewVerify();
-    else if (p[0] === 'registro-vender') ACC.session ? (location.hash = '#/vendedor') : loginForm('#/vendedor', 'Creá tu cuenta para vender tu moto con N+1. Vas a necesitar tu cédula a mano.', 'signup');
+    else if (p[0] === 'registro-vender') ACC.session ? (location.hash = '#/vendedor') : loginForm('#/vendedor', 'Creá tu cuenta para vender tu moto con N+1. Vas a necesitar tu cédula a mano. Si ya usás la app N+1, tocá "Entrar" y usá esa misma cuenta.', 'signup');
     else if (p[0] === 'registro') ACC.session ? (location.hash = '#/') : loginForm('#/', '', 'signup');
     else if (p[0] === 'equipo') await viewTeam();
     else if (p[0] === 'mis-motos' && p[1]) await viewEditor(p[1], 'seller');
     else if (p[0] === 'mis-motos') await viewMyBikes();
     else if (p[0] === 'vender') await viewSell();
     else if (p[0] === 'contrato' && p[1]) await viewContract(p[1]);
-    else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/vendedor', 'Entrá con tu cuenta N+1 para publicar tu moto. ¿No tenés? Tocá "Crear cuenta".');
+    else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/vendedor', '¿Ya usás la app N+1? Entrá con el mismo correo y contraseña. Después te pedimos tus datos de vendedor y la verificación de identidad. ¿No tenés cuenta? Tocá "Crear cuenta".');
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
     else if (p[0] === 'legal') await viewLegal(p[1] || 'terminos');
