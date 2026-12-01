@@ -461,7 +461,7 @@ async function viewBike(id) {
       h('div', { class: 'info' },
         h('span', { class: 'kicker' }, (KINDS[b.kind] || 'Moto').toUpperCase() + (b.year ? ' · ' + b.year : '')),
         h('h1', {}, `${b.brand} ${b.model}`),
-        h('p', { class: 'price' }, b.status === 'vendida' ? (soldTxt(b) ? `Vendida en ${soldTxt(b)}` : 'Vendida') : priceTxt(b) || 'Consultar precio'),
+        h('p', { class: 'price' }, b.status === 'vendida' ? (soldTxt(b) && !negotiated(b) ? `Vendida en ${soldTxt(b)}` : 'Vendida') : priceTxt(b) || 'Consultar precio'),
         negotiated(b) ? h('div', { class: 'neg' }, h('div', {}, h('span', {}, 'Precio publicado'), h('s', {}, priceTxt(b))), h('div', {}, h('span', {}, 'Precio final'), h('b', {}, soldTxt(b))), h('p', {}, 'En N+1 el precio se conversa: comprador y vendedor llegaron a un acuerdo. Si te interesa una moto, consultá sin compromiso.')) : null,
         h('div', { class: 'stats' },
           b.km != null ? h('div', { class: 'stat' }, h('b', {}, Number(b.km).toLocaleString('es-PY')), h('span', {}, 'km')) : null,
