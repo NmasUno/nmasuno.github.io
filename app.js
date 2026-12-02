@@ -137,6 +137,9 @@ async function whatsapp() {
 // Precio en guaraníes o en dólares, según cómo se publicó la moto
 const priceTxt = (b) => (b.price_usd ? `USD ${Number(b.price_usd).toLocaleString('es-PY')}` : gs(b.price_gs));
 const RATE = () => Number(String((SETTINGS && SETTINGS.cotizacion_usd) || '').replace(/\D/g, '')) || 0;
+const accPrice = (b, a) => { const v = Number((b.accessory_prices || {})[a]); return Number.isFinite(v) && v > 0 ? v : 0; };
+const accTotal = (b, acc) => acc.reduce((t, a) => t + accPrice(b, a), 0);
+const usdN = (n) => Math.round(n).toLocaleString('es-PY');
 const soldTxt = (b) => (b.sold_price_usd ? `USD ${Number(b.sold_price_usd).toLocaleString('es-PY')}` : gs(b.sold_price_gs));
 // Precio publicado vs. precio final: muestra que el precio se puede negociar
 const negotiated = (b) => b.status === 'vendida' && priceTxt(b) && soldTxt(b) && priceTxt(b) !== soldTxt(b);
@@ -658,11 +661,16 @@ async function viewBike(id) {
       Object.keys(b.accessory_photos || {}).length ? h('p', { class: 'muted acc-hint' }, 'Tocá un accesorio marcado con foto para verlo en la moto.') : null,
       h('ul', { class: 'acc' }, acc.map((a) => {
         const ph = ((b.accessory_photos || {})[a] || []).filter((x) => typeof x === 'string' && /^https:\/\//.test(x));
+        const pr = accPrice(b, a);
+        const tag = pr ? h('em', { class: 'acc-price' }, `≈ USD ${usdN(pr)}`) : null;
         return h('li', {}, ph.length
           ? h('button', { type: 'button', class: 'acc-btn', 'aria-label': `Ver foto: ${a}`, onclick: () => lightbox(ph, a) },
-              h('img', { src: ph[0], alt: '', loading: 'lazy' }), h('span', {}, a), h('small', {}, ph.length > 1 ? `${ph.length} fotos` : 'Ver foto'))
-          : h('span', { class: 'acc-plain' }, a));
-      }))) : null,
+              h('img', { src: ph[0], alt: '', loading: 'lazy' }), h('span', {}, a), tag, h('small', {}, ph.length > 1 ? `${ph.length} fotos` : 'Ver foto'))
+          : h('span', { class: 'acc-plain' }, h('span', {}, a), tag));
+      })),
+      accTotal(b, acc) ? h('div', { class: 'acc-total' },
+        h('div', {}, h('b', {}, 'Valor aproximado de los accesorios'), h('small', {}, 'Referencia de precio nuevo en el mercado (USD), sin envío, impuestos ni instalación. No se suma al precio de la moto.')),
+        h('strong', {}, `≈ USD ${usdN(accTotal(b, acc))}`)) : null) : null,
     h('section', { class: 'hist', 'aria-labelledby': 'h-hist' },
       h('h2', { id: 'h-hist' }, 'La historia de la moto'),
       hist && hist.length ? h('ol', { class: 'tl' }, hist.map((x, i) => h('li', {},
