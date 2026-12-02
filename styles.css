@@ -116,7 +116,7 @@ button,input,select,textarea{font:inherit}
 .tl small{color:var(--muted);font-size:14px}
 
 /* Equipo */
-.panel{padding:40px 0 60px;display:flex;flex-direction:column;gap:22px}
+.panel{padding-top:40px;padding-bottom:60px;display:flex;flex-direction:column;gap:22px}
 .box{background:var(--card);border-radius:22px;padding:22px}
 .box h2{font-size:24px;margin-bottom:14px}
 .form{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
@@ -423,3 +423,4 @@ section[id]{scroll-margin-top:150px}
 .post-cover-edit{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .post-cover-edit img{max-width:320px;width:100%;border-radius:14px}
 .lbl{display:block;font-size:14px;font-weight:600;color:#d6d6d6;margin-bottom:6px}
+.foot-legal{margin:0;width:100%;color:#8a8a8a;font-size:13px}

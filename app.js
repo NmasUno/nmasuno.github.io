@@ -128,7 +128,7 @@ async function settings() {
   if (SETTINGS) return SETTINGS;
   const { data } = await sb.from('garage_settings').select('key,value');
   SETTINGS = { ...DEF };
-  for (const r of data || []) if (r.value !== '' || ['aviso', 'whatsapp', 'cotizacion_usd', 'comision_pct', 'precio_destacado', 'precio_fijado', 'datos_transferencia', 'contrato_clausulas'].includes(r.key)) SETTINGS[r.key] = r.value;
+  for (const r of data || []) if (r.value !== '' || ['aviso', 'whatsapp', 'cotizacion_usd', 'comision_pct', 'precio_destacado', 'precio_fijado', 'datos_transferencia', 'contrato_clausulas', 'empresa_nombre', 'empresa_ruc', 'empresa_domicilio', 'empresa_correo'].includes(r.key)) SETTINGS[r.key] = r.value;
   return SETTINGS;
 }
 async function whatsapp() {
@@ -1234,8 +1234,24 @@ function renderMd(md) {
   flush();
   return out;
 }
+// Completa los datos de la empresa en las políticas con lo cargado en el panel
+function fillCompany(md, S) {
+  const razon = [S.empresa_nombre, S.empresa_ruc ? `RUC ${S.empresa_ruc}` : ''].filter(Boolean).join(', ');
+  return md.replaceAll('[RAZÓN SOCIAL Y RUC]', razon || '[RAZÓN SOCIAL Y RUC]')
+    .replaceAll('[DIRECCIÓN]', S.empresa_domicilio || '[DIRECCIÓN]')
+    .replaceAll('[CORREO DE CONTACTO]', S.empresa_correo || '[CORREO DE CONTACTO]');
+}
+async function companyFooter() {
+  const S = await settings();
+  const el = document.getElementById('empresa');
+  if (!el) return;
+  const parts = [S.empresa_nombre, S.empresa_ruc ? `RUC ${S.empresa_ruc}` : '', S.empresa_domicilio, S.empresa_correo].filter(Boolean);
+  el.textContent = parts.join(' · ');
+  el.hidden = !parts.length;
+}
 async function viewLegal(slug) {
-  const { data: doc } = await sb.from('legal_docs').select('slug,title,body,updated_at').eq('slug', slug).maybeSingle();
+  const [{ data: raw }, S] = await Promise.all([sb.from('legal_docs').select('slug,title,body,updated_at').eq('slug', slug).maybeSingle(), settings()]);
+  const doc = raw ? { ...raw, body: fillCompany(raw.body, S) } : raw;
   setTitle(doc?.title || 'Políticas');
   $main.replaceChildren(h('div', { class: 'wrap panel legal' },
     h('nav', { class: 'chips', 'aria-label': 'Políticas' }, LEGAL.map(([k, t]) => h('a', { class: 'chip', href: `#/legal/${k}`, 'aria-current': k === slug ? 'page' : null }, t))),
@@ -1375,6 +1391,11 @@ async function textsBox() {
     ['cta_texto', 'Texto del contacto', 'area'],
     ['redes_texto', 'Texto de la sección de redes', 'text'],
     ['whatsapp', 'WhatsApp de contacto (con 595, sin el 0)', 'tel', '595981123456'],
+    ['h', 'Datos legales de la empresa (se muestran en el pie de la web y en las políticas)'],
+    ['empresa_nombre', 'Razón social', 'text', 'Ej.: N+1 S.A.'],
+    ['empresa_ruc', 'RUC', 'text', 'Ej.: 80012345-6'],
+    ['empresa_domicilio', 'Domicilio', 'text', 'Ej.: Av. España 1234, Asunción'],
+    ['empresa_correo', 'Correo de contacto', 'text', 'Ej.: contacto@nmasuno.com.py'],
     ['h', 'Venta de motos de particulares'],
     ['comision_pct', 'Comisión de N+1 (%) · vacío = a definir', 'num', '5'],
     ['dias_destacado', 'Días que dura un destacado', 'num', '30'],
@@ -1396,6 +1417,7 @@ async function textsBox() {
     const { error } = await sb.from('garage_settings').upsert(rows);
     if (error) return toast('No se pudo guardar');
     SETTINGS = null;
+    companyFooter().catch(() => {});
     toast('Guardado: ya se ve en la web');
     viewTeam();
   } },
@@ -1663,3 +1685,4 @@ async function route() {
 })();
 window.addEventListener('hashchange', route);
 loadAccount().finally(route);
+companyFooter().catch(() => {});
