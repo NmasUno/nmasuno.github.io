@@ -481,13 +481,26 @@ function filterBar(list, onChange) {
 }
 function clearF() { Object.assign(F, { q: '', brand: '', kind: '', price: '', year: '', km: '', sort: 'dest' }); }
 const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
-const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_name,buyer_consent,sold_message,sold_price_gs,sold_price_usd,created_at';
+const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_public,sold_message,sold_price_gs,sold_price_usd,created_at';
+// Columnas públicas de una moto. Las internas (nota del equipo, comisión, comprador) solo llegan por garage_bike_private.
+const BIKE_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,description,photos,status,bike_id,created_at,updated_at,sold_at,owner_type,seller_id,accessories,promo_requested,featured,featured_until,sold_message,video_url,accessory_photos,sold_price_gs,sold_price_usd,accessory_prices,buyer_public';
+async function withPrivate(b) {
+  if (!b || !ACC.session) return b;
+  const { data } = await sb.rpc('garage_bike_private', { p_bike: b.id });
+  const p = Array.isArray(data) ? data[0] : data;
+  return p ? { ...b, ...p } : b;
+}
+async function getBike(id, priv) {
+  const r = await sb.from('garage_bikes').select(BIKE_FIELDS).eq('id', id).maybeSingle();
+  return { ...r, data: priv ? await withPrivate(r.data) : r.data };
+}
 async function viewHome(scrollTo) {
   setTitle();
-  const [{ data: bikes, error }, num, S] = await Promise.all([
+  const [{ data: bikes, error }, num, S, posts] = await Promise.all([
     sb.from('garage_bikes').select(LIST_FIELDS).in('status', PUBLIC).order('created_at', { ascending: false }),
     whatsapp(),
     settings(),
+    latestPosts(3),
   ]);
   const all = bikes || [];
   const enVenta = all.filter((b) => b.status !== 'vendida').sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
@@ -525,6 +538,10 @@ async function viewHome(scrollTo) {
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DE LA COMUNIDAD · VERIFICADAS POR N+1'), h('h2', {}, 'Motos de vendedores')),
         h('a', { class: 'btn small ghost', href: '#/vender' }, 'Vender la mía')),
       gridPart)),
+    posts.length ? h('section', { class: 'sec', id: 'novedades' }, h('div', { class: 'wrap' },
+      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'COMUNIDAD N+1'), h('h2', {}, 'Novedades')),
+        h('a', { class: 'btn small ghost', href: '#/novedades' }, 'Ver todas')),
+      h('div', { class: 'post-grid' }, posts.map(postCard)))) : h('span', { id: 'novedades' }),
     vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'GRACIAS POR CONFIAR EN N+1'), h('h2', {}, 'Ya encontraron dueño'))),
       h('div', { class: 'sold-grid' }, vendidas.map(soldCard)))) : h('span', { id: 'vendidas' }),
@@ -555,7 +572,7 @@ function card(b) {
     favBtn(b));
 }
 function thanks(b) {
-  if (b.buyer_consent && b.buyer_name) return `¡Gracias ${b.buyer_name} por confiar en N+1!`;
+  if (b.buyer_public) return `¡Gracias ${b.buyer_public} por confiar en N+1!`;
   return '¡Gracias al nuevo dueño por confiar en N+1!';
 }
 function soldCard(b) {
@@ -598,7 +615,7 @@ function lightbox(photos, caption) {
 // ---------- ficha de la moto ----------
 async function viewBike(id) {
   const [{ data: b }, { data: hist }, { data: stats }, { data: docs }, num] = await Promise.all([
-    sb.from('garage_bikes').select('*').eq('id', id).maybeSingle(),
+    getBike(id, false),
     sb.from('garage_history').select('*').eq('garage_bike_id', id).order('happened_on', { ascending: false }),
     sb.rpc('garage_app_stats', { p_garage_bike: id }),
     sb.rpc('garage_public_docs', { p_bike: id }),
@@ -729,7 +746,8 @@ function nextStepText(b, docs) {
 async function viewMyBikes() {
   setTitle('Mis motos');
   if (!ACC.session) return loginForm('#/mis-motos', 'Entrá con tu cuenta N+1 para ver tus motos.');
-  const { data: bikes } = await sb.from('garage_bikes').select('*').eq('seller_id', ACC.session.user.id).order('created_at', { ascending: false });
+  const { data: rows } = await sb.from('garage_bikes').select(BIKE_FIELDS).eq('seller_id', ACC.session.user.id).order('created_at', { ascending: false });
+  const bikes = await Promise.all((rows || []).map(withPrivate));
   const ids = (bikes || []).map((b) => b.id);
   const [{ data: docs }, { data: stats }] = ids.length ? await Promise.all([sb.from('garage_docs').select('garage_bike_id,kind,verified').in('garage_bike_id', ids), sb.rpc('garage_stats')]) : [{ data: [] }, { data: [] }];
   const statOf = (id) => (stats || []).find((x) => x.garage_bike_id === id);
@@ -784,7 +802,7 @@ async function viewEditor(id, mode) {
   const me = ACC.session.user;
   let b = { brand: '', model: '', year: null, km: null, price_gs: null, kind: 'deportiva', description: '', accessories: '', photos: [], status: team ? 'borrador' : 'revision', bike_id: null, featured: 'ninguno', owner_type: team ? 'n1' : 'particular' };
   if (id !== 'nueva') {
-    const { data } = await sb.from('garage_bikes').select('*').eq('id', id).maybeSingle();
+    const { data } = await getBike(id, true);
     if (!data) return toast('No se encontró la moto'), (location.hash = back);
     b = data;
   }
@@ -1122,7 +1140,7 @@ async function viewContract(id) {
   setTitle('Contrato');
   if (!ACC.session) return loginForm(location.hash, 'Entrá con tu cuenta para ver el contrato.');
   const [{ data: b }, { data: sellerName }, S, { data: idr }] = await Promise.all([
-    sb.from('garage_bikes').select('*').eq('id', id).maybeSingle(),
+    getBike(id, true),
     sb.rpc('garage_seller_name', { p_bike: id }),
     settings(),
     sb.rpc('garage_seller_identity', { p_bike: id }),
@@ -1304,7 +1322,7 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-posts', 'Publicaciones'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
@@ -1314,6 +1332,7 @@ async function viewTeam() {
         h('div', { class: 'grow' }, h('b', {}, x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, `C.I. ${x.doc_number || '—'} · ${fecha(x.updated_at.slice(0, 10))}`)),
         idBadge(x.status),
         h('a', { class: 'btn small ghost', href: `#/equipo/vendedor/${x.user_id}` }, x.status === 'enviada' ? 'Verificar' : 'Ver')))) : h('p', { class: 'muted' }, 'Todavía no hay vendedores registrados.')),
+    await postsBox(),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular').length})`),
       all.some((b) => b.owner_type !== 'particular') ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular').map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
@@ -1441,6 +1460,159 @@ function shrink(file, max = 1600) {
   });
 }
 
+// ---------- publicaciones (novedades de N+1) ----------
+const POST_CATS = { novedad: 'Novedad', evento: 'Evento', consejo: 'Consejo', comunidad: 'Comunidad' };
+const POST_FIELDS = 'id,title,summary,body,cover,video_url,category,published,published_at,created_at,updated_at';
+const postDate = (p) => fecha((p.published_at || p.created_at).slice(0, 10));
+const postSummary = (p) => p.summary || (p.body || '').replace(/[#*|>-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
+function postCard(p) {
+  return h('a', { class: 'post-card', href: `#/novedades/${p.id}` },
+    h('div', { class: 'post-ph' }, p.cover ? h('img', { src: p.cover, alt: '', loading: 'lazy' }) : h('img', { src: 'logo.png', alt: '', class: 'post-logo' })),
+    h('div', { class: 'post-in' },
+      h('span', { class: 'kicker' }, `${(POST_CATS[p.category] || 'Novedad').toUpperCase()} · ${postDate(p)}`),
+      h('h3', {}, p.title),
+      h('p', { class: 'muted' }, postSummary(p))));
+}
+async function latestPosts(n) {
+  const { data } = await sb.from('garage_posts').select(POST_FIELDS).eq('published', true).order('published_at', { ascending: false }).limit(n);
+  return data || [];
+}
+async function viewPosts() {
+  setTitle('Novedades');
+  const { data, error } = await sb.from('garage_posts').select(POST_FIELDS).eq('published', true).order('published_at', { ascending: false }).limit(60);
+  const list = data || [];
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'COMUNIDAD N+1'), h('h1', { class: 'page-title' }, 'Novedades')),
+      isTeam() ? h('a', { class: 'btn small', href: '#/equipo/publicacion/nueva' }, '+ Nueva publicación') : null),
+    error ? h('div', { class: 'empty' }, h('h3', {}, 'No pudimos cargar las novedades'), 'Recargá la página en un momento.')
+      : list.length ? h('div', { class: 'post-grid' }, list.map(postCard))
+        : h('div', { class: 'empty' }, h('h3', {}, 'Muy pronto'), 'Acá vamos a publicar novedades, eventos y consejos de N+1.')));
+  window.scrollTo(0, 0);
+}
+async function viewPost(id) {
+  const { data: p } = await sb.from('garage_posts').select(POST_FIELDS).eq('id', id).maybeSingle();
+  if (!p) {
+    setTitle('Novedades');
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'empty' }, h('h3', {}, 'No encontramos esa publicación'), h('a', { href: '#/novedades' }, 'Ver todas las novedades'))));
+    return;
+  }
+  setTitle(p.title);
+  const vid = p.video_url ? videoInfo(p.video_url) : null;
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('a', { class: 'back', href: '#/novedades' }, '← Todas las novedades'),
+    !p.published ? h('div', { class: 'note' }, 'Borrador: esta publicación todavía no se ve en la web.') : null,
+    h('article', { class: 'post' },
+      h('span', { class: 'kicker' }, `${(POST_CATS[p.category] || 'Novedad').toUpperCase()} · ${postDate(p)}`),
+      h('h1', { class: 'page-title' }, p.title),
+      p.summary ? h('p', { class: 'post-lead' }, p.summary) : null,
+      p.cover ? h('img', { class: 'post-cover', src: p.cover, alt: '' }) : null,
+      h('div', { class: 'md' }, renderMd(p.body || '')),
+      vid ? h('div', { class: 'post-video' },
+        vid.src ? h('div', { class: 'video' + (vid.vertical ? ' vertical' : '') + (vid.net === 'Instagram' ? ' ig' : '') },
+          h('iframe', { src: vid.src, title: `Video: ${p.title}`, loading: 'lazy', allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true, scrolling: 'no', referrerpolicy: 'strict-origin-when-cross-origin' })) : null,
+        h('a', { class: 'btn ghost', href: vid.url, target: '_blank', rel: 'noopener' }, ico(vid.icon), `Ver en ${vid.net}`)) : null,
+      h('div', { class: 'row' },
+        h('button', { class: 'btn ghost', type: 'button', onclick: () => sharePost(p) }, 'Compartir'),
+        isTeam() ? h('a', { class: 'btn ghost', href: `#/equipo/publicacion/${p.id}` }, 'Editar') : null))));
+  window.scrollTo(0, 0);
+}
+async function sharePost(p) {
+  const url = `${location.origin}/#/novedades/${p.id}`;
+  try {
+    if (navigator.share) return await navigator.share({ title: p.title, text: p.title, url });
+    await navigator.clipboard.writeText(url);
+    toast('Enlace copiado');
+  } catch { /* la persona canceló */ }
+}
+async function postsBox() {
+  const { data } = await sb.from('garage_posts').select('id,title,category,published,published_at,updated_at').order('updated_at', { ascending: false }).limit(50);
+  const list = data || [];
+  return h('div', { class: 'box', id: 'p-posts' },
+    h('div', { class: 'sec-head' }, h('h2', {}, `Publicaciones (${list.length})`), h('a', { class: 'btn small', href: '#/equipo/publicacion/nueva' }, '+ Nueva publicación')),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Novedades, eventos y consejos que se ven en la sección "Novedades" de la web. Quedan como borrador hasta que marques "Publicar".'),
+    list.length ? h('div', { class: 'list' }, list.map((p) => h('div', { class: 'item wrapit' },
+      h('div', { class: 'grow' }, h('b', {}, p.title), h('span', { class: 'muted' }, `${POST_CATS[p.category] || ''} · ${p.published ? 'Publicada el ' + postDate(p) : 'Borrador'}`)),
+      h('a', { class: 'btn small ghost', href: `#/equipo/publicacion/${p.id}` }, 'Editar'),
+      h('a', { class: 'btn small ghost', href: `#/novedades/${p.id}` }, 'Ver'),
+      ACC.role === 'admin' ? h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+        if (!confirm(`¿Borrar "${p.title}"? No se puede deshacer.`)) return;
+        const { error } = await sb.from('garage_posts').delete().eq('id', p.id);
+        toast(error ? 'No se pudo borrar' : 'Publicación borrada');
+        if (!error) route();
+      } }, 'Borrar') : null))) : h('p', { class: 'muted' }, 'Todavía no hay publicaciones.'));
+}
+async function viewPostEditor(id) {
+  setTitle('Publicación');
+  if (!ACC.session) return loginForm(location.hash);
+  if (!isTeam()) return (location.hash = '#/novedades');
+  let p = { title: '', summary: '', body: '', cover: null, video_url: '', category: 'novedad', published: false };
+  if (id !== 'nueva') {
+    const { data } = await sb.from('garage_posts').select(POST_FIELDS).eq('id', id).maybeSingle();
+    if (!data) return toast('No se encontró la publicación'), (location.hash = '#/equipo');
+    p = data;
+  }
+  let cover = p.cover;
+  const f = {
+    title: h('input', { id: 'po-title', required: true, maxlength: 140, value: p.title, placeholder: 'Ej.: Rodada de fin de año a San Bernardino' }),
+    cat: h('select', { id: 'po-cat' }, Object.entries(POST_CATS).map(([k, v]) => h('option', { value: k, selected: p.category === k }, v))),
+    summary: h('input', { id: 'po-sum', maxlength: 300, value: p.summary || '', placeholder: 'Una línea que resume la publicación (opcional)' }),
+    body: h('textarea', { id: 'po-body', rows: 14, maxlength: 20000, placeholder: 'Escribí el texto. Para un subtítulo empezá la línea con ## y para una lista con -. Para negrita: **así**.' }),
+    video: h('input', { id: 'po-video', type: 'url', maxlength: 300, value: p.video_url || '', placeholder: 'Enlace de Instagram, YouTube o TikTok (opcional)' }),
+    pub: h('input', { id: 'po-pub', type: 'checkbox', class: 'cb', checked: !!p.published }),
+    file: h('input', { id: 'po-file', type: 'file', accept: 'image/jpeg,image/png,image/webp', class: 'vh' }),
+  };
+  f.body.value = p.body || '';
+  const coverBox = h('div', { class: 'post-cover-edit' });
+  const drawCover = () => coverBox.replaceChildren(
+    cover ? h('img', { src: cover, alt: 'Portada' }) : h('span', { class: 'muted' }, 'Sin foto de portada'),
+    h('div', { class: 'row' },
+      h('label', { class: 'btn small ghost', for: 'po-file' }, cover ? 'Cambiar foto' : 'Subir foto de portada'),
+      cover ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => { cover = null; drawCover(); } }, 'Quitar') : null));
+  drawCover();
+  f.file.addEventListener('change', async () => {
+    const file = f.file.files[0];
+    f.file.value = '';
+    if (!file) return;
+    toast('Subiendo foto…');
+    try {
+      const blob = await shrink(file, 1800);
+      const path = `posts/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`;
+      const { error } = await sb.storage.from('garage').upload(path, blob, { contentType: 'image/jpeg' });
+      if (error) throw error;
+      cover = sb.storage.from('garage').getPublicUrl(path).data.publicUrl;
+      drawCover();
+    } catch { toast('La foto no se pudo subir'); }
+  });
+  const save = h('button', { class: 'btn', type: 'submit' }, 'Guardar');
+  const form = h('form', { class: 'box form', onsubmit: async (e) => {
+    e.preventDefault();
+    const video = f.video.value.trim();
+    if (video && !videoInfo(video)) return toast('El video tiene que ser un enlace de Instagram, YouTube o TikTok');
+    const row = { title: f.title.value.trim(), category: f.cat.value, summary: f.summary.value.trim() || null, body: f.body.value.trim(), video_url: video || null, cover, published: f.pub.checked };
+    busy(save, true);
+    const q = id === 'nueva' ? sb.from('garage_posts').insert(row).select('id').single() : sb.from('garage_posts').update(row).eq('id', id).select('id').single();
+    const { data, error } = await q;
+    busy(save, false);
+    if (error) return toast('No se pudo guardar. Revisá el título (mínimo 3 letras).');
+    toast(row.published ? 'Publicación guardada y visible en la web' : 'Borrador guardado');
+    location.hash = `#/novedades/${data.id}`;
+  } },
+    h('label', { class: 'full', for: 'po-title' }, 'Título', f.title),
+    h('label', { for: 'po-cat' }, 'Tipo', f.cat),
+    h('label', { for: 'po-video' }, 'Video (opcional)', f.video),
+    h('label', { class: 'full', for: 'po-sum' }, 'Resumen', f.summary),
+    h('div', { class: 'full' }, h('span', { class: 'lbl' }, 'Foto de portada'), coverBox, f.file),
+    h('label', { class: 'full', for: 'po-body' }, 'Texto', f.body),
+    h('label', { class: 'full check', for: 'po-pub' }, f.pub, h('span', {}, 'Publicar: que se vea en la web ahora')),
+    h('p', { class: 'muted full', style: 'margin:0' }, 'Antes de publicar: usá solo fotos propias o con permiso, no muestres patentes ni caras sin autorización, y no prometas precios o fechas que no estén confirmados.'),
+    h('div', { class: 'row full' }, save, h('a', { class: 'btn ghost', href: '#/equipo' }, 'Volver al panel')));
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('a', { class: 'back', href: '#/equipo' }, '← Panel'),
+    h('h1', { class: 'page-title' }, id === 'nueva' ? 'Nueva publicación' : 'Editar publicación'),
+    form));
+  window.scrollTo(0, 0);
+}
+
 // ---------- rutas ----------
 async function route() {
   const hash = location.hash || '#/';
@@ -1450,6 +1622,9 @@ async function route() {
     if (p[0] === 'moto' && p[1]) await viewBike(p[1]);
     else if (p[0] === 'equipo' && p[1] === 'moto' && p[2]) await viewEditor(p[2], 'team');
     else if (p[0] === 'equipo' && p[1] === 'vendedor' && p[2]) await viewSellerReview(p[2]);
+    else if (p[0] === 'equipo' && p[1] === 'publicacion' && p[2]) await viewPostEditor(p[2]);
+    else if (p[0] === 'novedades' && p[1]) await viewPost(p[1]);
+    else if (p[0] === 'novedades') await viewPosts();
     else if (p[0] === 'vendedor') await viewVerify();
     else if (p[0] === 'registro-vender') ACC.session ? (location.hash = '#/vendedor') : loginForm('#/vendedor', 'Creá tu cuenta para vender tu moto con N+1. Vas a necesitar tu cédula a mano. Si ya usás la app N+1, tocá "Entrar" y usá esa misma cuenta.', 'signup');
     else if (p[0] === 'registro') ACC.session ? (location.hash = '#/') : loginForm('#/', '', 'signup');
