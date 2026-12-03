@@ -17,6 +17,24 @@ const PUBLIC = ['venta', 'reservada', 'vendida'];
 const HKINDS = { ingreso: 'Ingresó al garage', service: 'Service', aceite: 'Cambio de aceite', cubiertas: 'Cubiertas', rodada: 'Rodada', reparacion: 'Reparación', otro: 'Otro' };
 const DOCS = { cedula_verde: 'Cédula verde', habilitacion: 'Habilitación', titulo: 'Título / factura', contrato_firmado: 'Contrato firmado', comprobante_pago: 'Comprobante de pago', otro: 'Otro documento' };
 const PLANS = { destacado: 'Destacada', fijado: 'Fijada arriba' };
+const PLAN_INFO = { destacado: 'Aparece antes que las demás, con el sello ★', fijado: 'Queda primera de todo el garage' };
+const PROMO_DAYS = [7, 15, 30];
+// Precio de un plan según los días; para 30 días usa también el precio viejo si no hay uno nuevo
+function promoPrice(S, plan, days) {
+  const v = S[`precio_${plan}_${days}`] || (days === 30 ? S[`precio_${plan}`] : '');
+  const n = Number(String(v || '').replace(/\D/g, ''));
+  return n > 0 ? n : 0;
+}
+function promoTable(S, pick) {
+  return h('div', { class: 'promo-grid' }, Object.entries(PLANS).map(([k, v]) => h('div', { class: 'promo-plan' + (k === 'fijado' ? ' top' : '') },
+    h('b', {}, (k === 'fijado' ? '▲ ' : '★ ') + v), h('span', { class: 'muted' }, PLAN_INFO[k]),
+    h('div', { class: 'promo-opts' }, PROMO_DAYS.map((d) => {
+      const pr = promoPrice(S, k, d);
+      const inner = [h('span', { class: 'pd' }, `${d} días`), h('span', { class: 'pp' }, pr ? gs(String(pr)) : 'A consultar')];
+      return pick ? h('button', { type: 'button', class: 'promo-opt', onclick: () => pick(k, d, pr) }, inner) : h('div', { class: 'promo-opt' }, inner);
+    })))));
+}
+const promoTxt = (S, plan, days) => `${PLANS[plan]} por ${days || 30} días${promoPrice(S, plan, days || 30) ? ' · ' + gs(String(promoPrice(S, plan, days || 30))) : ''}`;
 const INSTAGRAM = 'https://www.instagram.com/_nmasuno';
 const REDES = [
   { label: 'Instagram', url: INSTAGRAM, glyph: '' },
@@ -483,7 +501,7 @@ function clearF() { Object.assign(F, { q: '', brand: '', kind: '', price: '', ye
 const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
 const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_public,sold_message,sold_price_gs,sold_price_usd,created_at';
 // Columnas públicas de una moto. Las internas (nota del equipo, comisión, comprador) solo llegan por garage_bike_private.
-const BIKE_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,description,photos,status,bike_id,created_at,updated_at,sold_at,owner_type,seller_id,accessories,promo_requested,featured,featured_until,sold_message,video_url,accessory_photos,sold_price_gs,sold_price_usd,accessory_prices,buyer_public';
+const BIKE_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,description,photos,status,bike_id,created_at,updated_at,sold_at,owner_type,seller_id,accessories,promo_requested,featured,featured_until,sold_message,video_url,accessory_photos,sold_price_gs,sold_price_usd,accessory_prices,buyer_public,promo_days';
 async function withPrivate(b) {
   if (!b || !ACC.session) return b;
   const { data } = await sb.rpc('garage_bike_private', { p_bike: b.id });
@@ -715,11 +733,9 @@ async function viewSell() {
     h('ol', { class: 'steps' }, steps.map(([t, d], i) => h('li', {}, h('span', { class: 'num' }, String(i + 1)), h('div', {}, h('b', {}, t), h('p', {}, d))))),
     h('div', { class: 'box' },
       h('h2', {}, 'Destacá tu moto (opcional)'),
-      h('p', { class: 'muted' }, 'Cuando ya está publicada, podés pagar para que se vea primero:'),
-      h('ul', { class: 'acc' },
-        h('li', {}, h('b', {}, 'Destacada: '), `se muestra antes que las demás con el sello ★${S.precio_destacado ? ' · ' + gs(S.precio_destacado.replace(/\D/g, '')) : ''}`),
-        h('li', {}, h('b', {}, 'Fijada arriba: '), `queda primera en el garage${S.precio_fijado ? ' · ' + gs(S.precio_fijado.replace(/\D/g, '')) : ''}`)),
-      h('p', { class: 'muted', style: 'margin:0' }, `Duran ${S.dias_destacado || 30} días. Se paga por transferencia y el equipo lo activa.`)),
+      h('p', { class: 'muted' }, 'Cuando ya está publicada, podés pagar para que se vea primero. Elegís el plan y por cuántos días:'),
+      promoTable(S),
+      h('p', { class: 'muted', style: 'margin:0' }, 'Se paga por transferencia y el equipo lo activa al confirmar el pago.')),
     h('div', { class: 'row' },
       ACC.session ? h('a', { class: 'btn', href: '#/vendedor' }, 'Empezar') : h('a', { class: 'btn', href: '#/registro-vender' }, 'Crear mi cuenta para vender'),
         ACC.session ? null : h('a', { class: 'btn ghost', href: '#/entrar-vender' }, 'Ya tengo cuenta'),
@@ -1042,33 +1058,40 @@ async function docsBox(b, team) {
 }
 /** El vendedor pide destacar su moto */
 function promoSellerBox(b, S) {
-  const precios = { destacado: S.precio_destacado, fijado: S.precio_fijado };
+  const pick = async (k, d, pr) => {
+    if (!confirm(`¿Pedir ${PLANS[k]} por ${d} días${pr ? ' (' + gs(String(pr)) + ')' : ''}? Después transferís y subís el comprobante.`)) return;
+    const { error } = await sb.from('garage_bikes').update({ promo_requested: k, promo_days: d }).eq('id', b.id);
+    if (error) return toast('No se pudo pedir');
+    toast('Pedido enviado. Ahora transferí y subí el comprobante.');
+    viewEditor(b.id, 'seller');
+  };
   return h('div', { class: 'box', id: 'destacar' },
     h('h2', {}, '★ Destacar tu moto'),
     b.featured !== 'ninguno' ? h('p', {}, `Tu moto está ${PLANS[b.featured].toLowerCase()}${b.featured_until ? ' hasta el ' + fecha(b.featured_until) : ''}.`)
-      : b.promo_requested ? h('p', {}, `Pediste: ${PLANS[b.promo_requested]}. Subí el comprobante de la transferencia en Documentación ("Comprobante de pago") y el equipo lo activa.`)
+      : b.promo_requested ? [
+        h('p', {}, `Pediste: ${promoTxt(S, b.promo_requested, b.promo_days)}. Subí el comprobante de la transferencia en Documentación ("Comprobante de pago") y el equipo lo activa.`),
+        h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+          const { error } = await sb.from('garage_bikes').update({ promo_requested: null, promo_days: null }).eq('id', b.id);
+          toast(error ? 'No se pudo' : 'Pedido cancelado'); viewEditor(b.id, 'seller');
+        } }, 'Cambiar o cancelar el pedido'),
+      ]
       : [
-        h('p', { class: 'muted' }, `Que tu moto se vea antes que las demás durante ${S.dias_destacado || 30} días.`),
-        h('div', { class: 'row' }, Object.entries(PLANS).map(([k, v]) => h('button', { class: 'btn small' + (k === 'fijado' ? '' : ' ghost'), onclick: async () => {
-          const { error } = await sb.from('garage_bikes').update({ promo_requested: k }).eq('id', b.id);
-          if (error) return toast('No se pudo pedir');
-          toast('Pedido enviado. Ahora transferí y subí el comprobante.');
-          viewEditor(b.id, 'seller');
-        } }, `${v}${precios[k] ? ' · ' + gs(String(precios[k]).replace(/\D/g, '')) : ''}`))),
+        h('p', { class: 'muted' }, 'Elegí el plan y por cuántos días querés que tu moto se vea primero. Tocá una opción para pedirla.'),
+        promoTable(S, pick),
       ],
     S.datos_transferencia ? h('div', { class: 'note', style: 'white-space:pre-line' }, h('b', {}, 'Datos para transferir:\n'), S.datos_transferencia) : null);
 }
 function promoAdminBox(b, S) {
   return h('div', { class: 'box review' },
-    h('h2', {}, `El vendedor pidió: ${PLANS[b.promo_requested]}`),
-    h('p', { class: 'muted' }, 'Revisá el comprobante en Documentación. Al activar, dura ' + (S.dias_destacado || 30) + ' días.'),
+    h('h2', {}, `El vendedor pidió: ${promoTxt(S, b.promo_requested, b.promo_days)}`),
+    h('p', { class: 'muted' }, `Revisá el comprobante en Documentación. Al activar, dura ${b.promo_days || 30} días (hasta el ${fecha(enDias(b.promo_days || 30))}).`),
     h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: async () => {
-        const { error } = await sb.from('garage_bikes').update({ featured: b.promo_requested, featured_until: enDias(Number(S.dias_destacado) || 30), promo_requested: null }).eq('id', b.id);
+        const { error } = await sb.from('garage_bikes').update({ featured: b.promo_requested, featured_until: enDias(b.promo_days || 30), promo_requested: null, promo_days: null }).eq('id', b.id);
         toast(error ? 'No se pudo activar' : 'Destacado activado'); viewEditor(b.id, 'team');
       } }, 'Pago confirmado: activar'),
       h('button', { class: 'btn ghost', onclick: async () => {
-        const { error } = await sb.from('garage_bikes').update({ promo_requested: null }).eq('id', b.id);
+        const { error } = await sb.from('garage_bikes').update({ promo_requested: null, promo_days: null }).eq('id', b.id);
         toast(error ? 'No se pudo' : 'Pedido descartado'); viewEditor(b.id, 'team');
       } }, 'Descartar pedido')));
 }
@@ -1312,7 +1335,7 @@ async function viewTeam() {
   }
   const isAdmin = ACC.role === 'admin';
   const [{ data: bikes }, { data: team }, { data: stats }, { data: sellers }] = await Promise.all([
-    sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,owner_type,updated_at,bike_id').order('updated_at', { ascending: false }),
+    sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,promo_days,owner_type,updated_at,bike_id').order('updated_at', { ascending: false }),
     sb.rpc('garage_team_list'),
     sb.rpc('garage_stats'),
     sb.from('garage_sellers').select('user_id,full_name,doc_number,status,updated_at').order('updated_at', { ascending: false }),
@@ -1328,7 +1351,7 @@ async function viewTeam() {
     return h('div', { class: 'item wrapit' },
       h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
       h('div', { class: 'grow' }, h('b', {}, `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`),
-        h('span', { class: 'muted' }, [b.owner_type === 'particular' ? 'Particular' : 'N+1', priceTxt(b) || 'sin precio', b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] : null].filter(Boolean).join(' · '))),
+        h('span', { class: 'muted' }, [b.owner_type === 'particular' ? 'Particular' : 'N+1', priceTxt(b) || 'sin precio', b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] + (b.promo_days ? ' ' + b.promo_days + ' días' : '') : null].filter(Boolean).join(' · '))),
       st,
       h('a', { class: 'btn small ghost', href: `#/equipo/moto/${b.id}` }, ['revision', 'contrato'].includes(b.status) || b.promo_requested ? 'Revisar' : 'Editar'),
       h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver'),
@@ -1398,10 +1421,15 @@ async function textsBox() {
     ['empresa_correo', 'Correo de contacto', 'text', 'Ej.: contacto@nmasuno.com.py'],
     ['h', 'Venta de motos de particulares'],
     ['comision_pct', 'Comisión de N+1 (%) · vacío = a definir', 'num', '5'],
-    ['dias_destacado', 'Días que dura un destacado', 'num', '30'],
     ['cotizacion_usd', 'Cotización del dólar para los filtros de precio (Gs. por USD)', 'num', '6800'],
-    ['precio_destacado', 'Precio de "Destacada" (Gs.)', 'num', '50000'],
-    ['precio_fijado', 'Precio de "Fijada arriba" (Gs.)', 'num', '100000'],
+    ['h', 'Precios para destacar una moto (Gs.) · vacío = "A consultar"'],
+    ['precio_destacado_7', '"Destacada" por 7 días', 'num', '30000'],
+    ['precio_destacado_15', '"Destacada" por 15 días', 'num', '50000'],
+    ['precio_destacado_30', '"Destacada" por 30 días', 'num', '80000'],
+    ['precio_fijado_7', '"Fijada arriba" por 7 días', 'num', '60000'],
+    ['precio_fijado_15', '"Fijada arriba" por 15 días', 'num', '100000'],
+    ['precio_fijado_30', '"Fijada arriba" por 30 días', 'num', '160000'],
+    ['h', 'Datos de pago y contrato'],
     ['datos_transferencia', 'Datos para transferir (banco, cuenta, titular, alias)', 'area'],
     ['contrato_clausulas', 'Cláusulas del contrato (una por línea · vacío = modelo base)', 'big'],
     ['contrato_aprobado', 'Contrato revisado por un abogado', 'yesno'],
