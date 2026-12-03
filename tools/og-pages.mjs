@@ -3,7 +3,7 @@
 import { mkdirSync, rmSync, writeFileSync, existsSync, readdirSync } from 'node:fs';
 const URL = 'https://mbzmrmpkrodlpebngvte.supabase.co';
 const KEY = 'sb_publishable_QEJFfsL8ZgMCZ2q_x9Gb-g_ZrNOJZNQ';
-const SITE = 'https://nmasuno.github.io';
+const SITE = 'https://nmasuno.com.py';
 const esc = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 const gs = (n) => (n ? 'Gs. ' + Number(n).toLocaleString('es-PY') : 'Consultar precio');
 const res = await fetch(`${URL}/rest/v1/garage_bikes?select=id,brand,model,year,km,price_gs,price_usd,photos,status,description&status=in.(venta,reservada,vendida)`, { headers: { apikey: KEY, Authorization: `Bearer ${KEY}` } });
