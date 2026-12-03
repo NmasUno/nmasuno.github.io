@@ -224,13 +224,13 @@ function renderAccount() {
   const slot = document.getElementById('acct');
   if (!slot) return;
   if (!ACC.session) return slot.replaceChildren(h('a', { class: 'acct-link', href: '#/vender' }, 'Vender mi moto'), h('a', { class: 'btn small', href: '#/entrar' }, 'Entrar'));
-  slot.replaceChildren(
+  slot.replaceChildren(...[
     h('a', { href: '#/vender', class: 'acct-link' }, 'Vender mi moto'),
     h('a', { href: '#/mis-motos', class: 'acct-link' }, 'Mis motos'),
     h('a', { href: '#/favoritas', class: 'acct-link' }, h('span', { class: 'heart', 'aria-hidden': 'true' }, '♥'), ' Favoritas', ACC.favs.size ? ` (${ACC.favs.size})` : ''),
     isTeam() ? h('a', { href: '#/equipo', class: 'acct-link strong' }, ACC.role === 'admin' ? 'Panel admin' : 'Panel') : null,
     h('span', { class: 'acct-name' }, `Hola, ${ACC.name}`),
-    h('button', { class: 'btn small ghost', onclick: logout }, 'Salir'));
+    h('button', { class: 'btn small ghost', onclick: logout }, 'Salir')].filter(Boolean));
 }
 async function logout() {
   await sb.auth.signOut();
@@ -392,8 +392,10 @@ async function viewVerify() {
         row[k] = path;
       }
       const missing = ID_PARTS.filter(([k]) => !(row[k] || sr?.[k])).map(([, t]) => t);
-      const { error } = await sb.from('garage_sellers').upsert(row);
-      if (error) throw new Error('No se pudieron guardar tus datos. Probá de nuevo.');
+      const { error } = sr
+        ? await sb.from('garage_sellers').update(row).eq('user_id', uid)
+        : await sb.from('garage_sellers').insert(row);
+      if (error) { console.error(error); throw new Error('No se pudieron guardar tus datos. Probá de nuevo. (' + (error.message || error.code) + ')'); }
       if (old.length) await sb.storage.from('garage-id').remove(old);
       toast(missing.length ? `Guardado. Falta: ${missing.join(', ')}` : 'Enviado: el equipo verifica tu identidad');
       viewVerify();
