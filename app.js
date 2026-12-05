@@ -1363,7 +1363,7 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Cargar moto de N+1')),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-posts', 'Publicaciones'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
@@ -1373,6 +1373,7 @@ async function viewTeam() {
         h('div', { class: 'grow' }, h('b', {}, x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, `C.I. ${x.doc_number || '—'} · ${fecha(x.updated_at.slice(0, 10))}`)),
         idBadge(x.status),
         h('a', { class: 'btn small ghost', href: `#/equipo/vendedor/${x.user_id}` }, x.status === 'enviada' ? 'Verificar' : 'Ver')))) : h('p', { class: 'muted' }, 'Todavía no hay vendedores registrados.')),
+    await communityBox(),
     await postsBox(),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular').length})`),
@@ -1576,6 +1577,86 @@ async function sharePost(p) {
     toast('Enlace copiado');
   } catch { /* la persona canceló */ }
 }
+// ---------- Comunidad de la app: denuncias, lugares sugeridos y retos ----------
+const REPORT_KIND = { user: 'Perfil', experience: 'Publicación', comment: 'Comentario', question: 'Pregunta', answer: 'Respuesta', dm: 'Mensaje privado', mod: 'Historia de moto', route: 'Ruta', place: 'Lugar', bike: 'Moto', bow: 'Moto de la semana' };
+const REPORT_REASON = { spam: 'Spam', ofensivo: 'Ofensivo', acoso: 'Acoso', falso: 'Falso', peligroso: 'Peligroso', otro: 'Otro' };
+const PLACE_KIND = { taller: 'Taller', concesionario: 'Concesionaria', cafe: 'Cafetería', gasolinera: 'Estación', encuentro: 'Punto de encuentro', destino: 'Destino', establecimiento: 'Local amigo' };
+const CH_KIND = { km: 'Kilómetros', rides: 'Rodadas', long_ride: 'Una rodada de X km', weekend_rides: 'Rodadas de fin de semana', stamps: 'Sellos del pasaporte', events: 'Rodadas grupales', routes: 'Rutas compartidas' };
+async function communityBox() {
+  const [{ data: reports }, { data: places }, { data: chs }] = await Promise.all([
+    sb.rpc('team_reports'),
+    sb.from('places').select('id,name,kind,lat,lng,description,address,phone,created_at').eq('approved', false).order('created_at', { ascending: false }).limit(50),
+    sb.from('challenges').select('id,title,kind,goal,starts_on,ends_on,sponsor,prize').order('starts_on', { ascending: false }).limit(20),
+  ]);
+  const reps = reports || [];
+  const nuevas = reps.filter((r) => r.status === 'nueva');
+  const setStatus = async (r, status) => {
+    const { error } = await sb.from('user_reports').update({ status }).eq('id', r.id);
+    toast(error ? 'No se pudo guardar' : status === 'revisada' ? 'Marcada como revisada' : 'Descartada');
+    if (!error) viewTeam();
+  };
+  const removeContent = async (r) => {
+    if (!confirm(`¿Borrar este contenido (${REPORT_KIND[r.target_kind]})? No se puede deshacer.`)) return;
+    const { error } = await sb.rpc('team_remove_content', { p_kind: r.target_kind, p_id: r.target_id });
+    toast(error ? error.message : 'Contenido borrado');
+    if (!error) viewTeam();
+  };
+  const placeAct = async (pl, approve) => {
+    const { error } = approve ? await sb.from('places').update({ approved: true }).eq('id', pl.id) : await sb.from('places').delete().eq('id', pl.id);
+    toast(error ? 'No se pudo guardar' : approve ? `${pl.name} publicado en el mapa` : 'Lugar descartado');
+    if (!error) viewTeam();
+  };
+  // Nuevo reto
+  const f = {
+    title: h('input', { id: 'ch-t', maxlength: 80, required: true, placeholder: 'Ej: 500 km en febrero' }),
+    kind: h('select', { id: 'ch-k' }, Object.entries(CH_KIND).map(([k, v]) => h('option', { value: k }, v))),
+    goal: h('input', { id: 'ch-g', type: 'number', min: 1, required: true, placeholder: '500' }),
+    start: h('input', { id: 'ch-s', type: 'date', required: true }),
+    end: h('input', { id: 'ch-e', type: 'date', required: true }),
+    desc: h('input', { id: 'ch-d', maxlength: 400, placeholder: 'Qué hay que hacer' }),
+    sponsor: h('input', { id: 'ch-sp', maxlength: 80, placeholder: 'Ej: Cafetería X (opcional)' }),
+    prize: h('input', { id: 'ch-p', maxlength: 200, placeholder: 'Ej: 20% de descuento (opcional)' }),
+  };
+  const chForm = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const { error } = await sb.from('challenges').insert({ title: f.title.value.trim(), kind: f.kind.value, goal: Number(f.goal.value), starts_on: f.start.value, ends_on: f.end.value,
+      description: f.desc.value.trim(), sponsor: f.sponsor.value.trim(), prize: f.prize.value.trim() });
+    toast(error ? 'No se pudo crear: revisá las fechas y la meta' : 'Reto creado. Ya aparece en la app.');
+    if (!error) viewTeam();
+  } },
+    h('label', { class: 'full', for: 'ch-t' }, 'Título', f.title),
+    h('label', { for: 'ch-k' }, 'Qué se cuenta', f.kind), h('label', { for: 'ch-g' }, 'Meta', f.goal),
+    h('label', { for: 'ch-s' }, 'Desde', f.start), h('label', { for: 'ch-e' }, 'Hasta', f.end),
+    h('label', { class: 'full', for: 'ch-d' }, 'Descripción', f.desc),
+    h('label', { for: 'ch-sp' }, 'Patrocinador', f.sponsor), h('label', { for: 'ch-p' }, 'Premio', f.prize),
+    h('div', { class: 'full' }, h('button', { class: 'btn', type: 'submit' }, 'Crear reto')));
+
+  return h('div', { class: 'box', id: 'p-com' },
+    h('h2', {}, 'Comunidad de la app'),
+    h('h3', {}, `Denuncias (${nuevas.length} nuevas)`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Cada denuncia llega también como notificación. Revisá el contenido, borralo si corresponde y marcá la denuncia como revisada.'),
+    reps.length ? h('div', { class: 'list' }, reps.slice(0, 40).map((r) => h('div', { class: 'item wrapit', style: r.status === 'nueva' ? '' : 'opacity:.6' },
+      h('div', { class: 'grow' },
+        h('b', {}, `${REPORT_KIND[r.target_kind] || r.target_kind} de ${r.target_name || '—'} · ${REPORT_REASON[r.reason] || r.reason}`),
+        h('span', { class: 'muted' }, `“${r.preview}”`),
+        h('span', { class: 'muted' }, `Denunció ${r.reporter || '—'} · ${fecha(r.created_at.slice(0, 10))}${r.note ? ' · ' + r.note : ''}${Number(r.total_on_user) > 1 ? ` · ${r.total_on_user} denuncias a esta persona` : ''}`)),
+      r.status === 'nueva' && r.target_kind !== 'user' && r.target_kind !== 'bike' ? h('button', { class: 'btn small danger', onclick: () => removeContent(r) }, 'Borrar contenido') : null,
+      r.status === 'nueva' ? h('button', { class: 'btn small ghost', onclick: () => setStatus(r, 'revisada') }, 'Revisada') : null,
+      r.status === 'nueva' ? h('button', { class: 'btn small ghost', onclick: () => setStatus(r, 'descartada') }, 'Descartar') : h('span', { class: 'muted' }, r.status === 'revisada' ? 'Revisada' : 'Descartada')))) : h('p', { class: 'muted' }, 'No hay denuncias.'),
+    h('h3', {}, `Lugares sugeridos (${(places || []).length})`),
+    (places || []).length ? h('div', { class: 'list' }, places.map((pl) => h('div', { class: 'item wrapit' },
+      h('div', { class: 'grow' }, h('b', {}, `${pl.name} · ${PLACE_KIND[pl.kind] || pl.kind}`),
+        h('span', { class: 'muted' }, [pl.description, pl.address, pl.phone].filter(Boolean).join(' · ') || 'Sin detalles')),
+      h('a', { class: 'btn small ghost', href: `https://www.google.com/maps?q=${pl.lat},${pl.lng}`, target: '_blank', rel: 'noopener' }, 'Ver en el mapa'),
+      h('button', { class: 'btn small', onclick: () => placeAct(pl, true) }, 'Publicar'),
+      h('button', { class: 'btn small ghost', onclick: () => placeAct(pl, false) }, 'Descartar')))) : h('p', { class: 'muted' }, 'No hay lugares para revisar.'),
+    h('h3', {}, 'Retos del mes'),
+    (chs || []).length ? h('div', { class: 'list' }, chs.map((c) => h('div', { class: 'item wrapit' },
+      h('div', { class: 'grow' }, h('b', {}, c.title), h('span', { class: 'muted' }, `${CH_KIND[c.kind]}: ${Number(c.goal).toLocaleString('es-PY')} · ${fecha(c.starts_on)} al ${fecha(c.ends_on)}${c.sponsor ? ' · ' + c.sponsor : ''}${c.prize ? ' · Premio: ' + c.prize : ''}`)),
+      h('button', { class: 'btn small ghost', onclick: async () => { if (!confirm(`¿Borrar el reto "${c.title}"?`)) return; const { error } = await sb.from('challenges').delete().eq('id', c.id); toast(error ? 'No se pudo borrar' : 'Reto borrado'); if (!error) viewTeam(); } }, 'Borrar')))) : null,
+    h('details', {}, h('summary', {}, '+ Crear un reto'), chForm));
+}
+
 async function postsBox() {
   const { data } = await sb.from('garage_posts').select('id,title,category,published,published_at,updated_at').order('updated_at', { ascending: false }).limit(50);
   const list = data || [];
