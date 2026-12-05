@@ -514,6 +514,21 @@ async function getBike(id, priv) {
   const r = await sb.from('garage_bikes').select(BIKE_FIELDS).eq('id', id).maybeSingle();
   return { ...r, data: priv ? await withPrivate(r.data) : r.data };
 }
+// Banner con video corto de la comunidad N+1 (sin sonido, en bucle). Con "reducir movimiento" queda la imagen fija.
+function heroVideo() {
+  const narrow = window.matchMedia('(max-width: 700px)').matches;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const name = narrow ? 'hero-vertical' : 'hero-ancho';
+  const v = h('video', { class: 'hero-vid', poster: `media/${name}.jpg`, playsinline: true, loop: true, preload: still ? 'none' : 'auto', 'aria-hidden': 'true', tabindex: '-1' });
+  v.muted = true;
+  v.defaultMuted = true;
+  if (!still) {
+    v.autoplay = true;
+    v.src = `media/${name}.mp4`;
+    v.play().catch(() => {});
+  }
+  return v;
+}
 async function viewHome(scrollTo) {
   setTitle();
   const [{ data: bikes, error }, num, S, posts] = await Promise.all([
@@ -545,7 +560,7 @@ async function viewHome(scrollTo) {
   pintar();
   $main.replaceChildren(
     S.aviso ? h('div', { class: 'aviso', role: 'note' }, h('div', { class: 'wrap' }, S.aviso)) : '',
-    h('section', { class: 'hero' }, h('div', { class: 'wrap' },
+    h('section', { class: 'hero has-vid' }, heroVideo(), h('div', { class: 'hero-shade', 'aria-hidden': 'true' }), h('div', { class: 'wrap' },
       h('span', { class: 'tag' }, 'COMUNIDAD N+1 · PARAGUAY'),
       h('h1', {}, S.hero_titulo + ' ', h('em', {}, S.hero_verde)),
       h('p', {}, S.hero_texto),

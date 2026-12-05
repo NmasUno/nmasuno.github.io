@@ -436,3 +436,11 @@ button.promo-opt{cursor:pointer;transition:border-color .15s,transform .15s}
 button.promo-opt:hover,button.promo-opt:focus-visible{border-color:var(--green);transform:translateY(-2px)}
 .promo-opt .pd{font-size:13px;color:var(--muted)}
 .promo-opt .pp{font-weight:700;font-size:15px;color:var(--green);white-space:nowrap}
+
+/* Banner con video */
+.hero.has-vid{min-height:min(78vh,720px);display:flex;align-items:flex-end;background:#000}
+.hero.has-vid::after{display:none}
+.hero-vid{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0}
+.hero-shade{position:absolute;inset:0;z-index:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,.25) 35%,rgba(0,0,0,.78) 78%,#0b0b0b 100%)}
+.hero.has-vid .wrap{width:100%}
+.hero.has-vid h1,.hero.has-vid p{text-shadow:0 2px 18px rgba(0,0,0,.6)}
