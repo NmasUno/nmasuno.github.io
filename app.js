@@ -518,7 +518,7 @@ async function getBike(id, priv) {
 function heroVideo() {
   const narrow = window.matchMedia('(max-width: 700px)').matches;
   const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const name = narrow ? 'hero-vertical' : 'hero-ancho';
+  const name = narrow ? 'hero2-vertical' : 'hero2-ancho';
   const v = h('video', { class: 'hero-vid', poster: `media/${name}.jpg`, playsinline: true, loop: true, preload: still ? 'none' : 'auto', 'aria-hidden': 'true', tabindex: '-1' });
   v.muted = true;
   v.defaultMuted = true;
