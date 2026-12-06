@@ -1299,6 +1299,37 @@ async function viewLegal(slug) {
       : h('div', { class: 'empty' }, h('h3', {}, 'No encontramos esa política'))));
   window.scrollTo(0, 0);
 }
+// Eliminar la cuenta de la app N+1 desde la web (lo piden Google Play y la App Store)
+async function viewDeleteAccount() {
+  setTitle('Eliminar mi cuenta');
+  const S = await settings();
+  const mail = S.empresa_correo;
+  const err = h('p', { class: 'err', role: 'alert' });
+  const action = ACC.session
+    ? h('div', { style: 'display:flex;flex-direction:column;gap:10px;align-items:flex-start' },
+        h('p', { style: 'margin:0' }, 'Iniciaste sesión como ', h('strong', {}, ACC.session.user.email || 'tu cuenta'), '.'),
+        h('button', { class: 'btn', style: 'background:#e5484d;border-color:#e5484d;color:#fff', onclick: async (e) => {
+          if (!confirm('¿Eliminar tu cuenta de N+1 para siempre? Se borran tu perfil, tus motos, tus rodadas, tus publicaciones y tus mensajes. No se puede deshacer.')) return;
+          e.currentTarget.disabled = true;
+          const { error } = await sb.rpc('delete_my_account');
+          if (error) { e.currentTarget.disabled = false; err.textContent = 'No se pudo eliminar la cuenta. Intentá de nuevo o escribinos.'; return; }
+          await sb.auth.signOut();
+          $main.replaceChildren(h('div', { class: 'wrap panel legal' }, h('article', { class: 'box md' }, h('h1', { class: 'page-title' }, 'Tu cuenta fue eliminada'), h('p', {}, 'Borramos tu cuenta y sus datos. Gracias por haber sido parte de N+1.'))));
+        } }, 'Eliminar mi cuenta para siempre'), err)
+    : h('div', { style: 'display:flex;gap:10px;flex-wrap:wrap' }, h('button', { class: 'btn', onclick: () => loginForm('#/eliminar-cuenta', 'Entrá con el correo y la contraseña de tu cuenta de N+1 para eliminarla.') }, 'Entrar para eliminar mi cuenta'));
+  $main.replaceChildren(h('div', { class: 'wrap panel legal' }, h('article', { class: 'box md' },
+    h('h1', { class: 'page-title' }, 'Eliminar mi cuenta de N+1'),
+    h('p', {}, 'Podés eliminar tu cuenta de la app N+1 cuando quieras, desde la app (Garage › Eliminar mi cuenta) o desde esta página.'),
+    h('h3', {}, 'Qué se borra'),
+    h('ul', {}, ['Tu perfil, foto y datos de contacto de emergencia', 'Tus motos, kilómetros, mantenimientos y gastos', 'Tus rodadas, récords, medallas y sellos', 'Tus publicaciones, guías, comentarios, estrellas y mensajes', 'Tu ubicación en vivo y tu participación en grupos'].map((t) => h('li', {}, t))),
+    h('h3', {}, 'Qué se conserva'),
+    h('p', {}, 'Si vendiste o publicaste una moto en el Garage N+1, guardamos el contrato y sus comprobantes durante el plazo que exige la ley de Paraguay. Nada más.'),
+    h('h3', {}, 'Eliminar ahora'),
+    action,
+    mail ? h('p', { class: 'muted', style: 'margin-top:18px' }, '¿No podés entrar? Escribinos a ', h('a', { href: `mailto:${mail}?subject=Eliminar%20mi%20cuenta%20de%20N%2B1` }, mail), ' desde el correo de tu cuenta y la eliminamos en un máximo de 10 días hábiles.') : null)));
+  window.scrollTo(0, 0);
+}
+
 async function legalBox() {
   const { data: docs } = await sb.from('legal_docs').select('slug,title,body,version,updated_at').order('sort');
   const pick = h('select', { id: 'lg-pick' }, (docs || []).map((d) => h('option', { value: d.slug }, d.title)));
@@ -1785,6 +1816,7 @@ async function route() {
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
     else if (p[0] === 'legal') await viewLegal(p[1] || 'terminos');
+    else if (p[0] === 'eliminar-cuenta') await viewDeleteAccount();
     else await viewHome(anchor);
   } catch (e) {
     console.error(e);
