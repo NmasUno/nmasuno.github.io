@@ -27,6 +27,11 @@ const itemName = (b) => (isAcc(b) ? `${b.model} (${b.brand})` : `${b.brand} ${b.
 const FEES = { gratis: 'Publicación gratis', pendiente: 'Falta el pago de la publicación', pagado: 'Publicación paga', pro: 'Cuenta profesional' };
 const numSet = (v) => { const n = Number(String(v || '').replace(/\D/g, '')); return n > 0 ? n : 0; };
 const PRO_MONTHS = [1, 3, 6, 12];
+// Comisión de N+1: condición para publicar en la web (todos los vendedores)
+const pctTxt = (S) => (S.comision_pct ? `${String(S.comision_pct).replace('.', ',')}%` : 'la comisión vigente');
+const commissionCheck = (S, what) => h('label', { class: 'full check', for: 'c-com' },
+  h('input', { type: 'checkbox', id: 'c-com', class: 'cb', required: true }),
+  h('span', {}, `Acepto que, si vendo ${what} a alguien que llegó por el Garage N+1, le pago a N+1 ${S.comision_pct ? 'una comisión del ' + pctTxt(S) : 'la comisión vigente'} del precio final de venta, y aviso la venta desde "Mis publicaciones". `, h('a', { href: '#/legal/terminos', target: '_blank' }, 'Ver términos'), '.'));
 // Precio de una promoción: por día si el equipo cargó el precio diario; si no, los paquetes de 7, 15 y 30 días
 function promoPrice(S, plan, days) {
   const perDay = numSet(S[`precio_${plan}_dia`]);
@@ -516,7 +521,7 @@ function clearF() { Object.assign(F, { q: '', brand: '', kind: '', price: '', ye
 const ORDER = { fijado: 0, destacado: 1, ninguno: 2 };
 const LIST_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,photos,status,featured,owner_type,buyer_public,sold_message,sold_price_gs,sold_price_usd,created_at,item_type,condition';
 // Columnas públicas de una moto. Las internas (nota del equipo, comisión, comprador) solo llegan por garage_bike_private.
-const BIKE_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,description,photos,status,bike_id,created_at,updated_at,sold_at,owner_type,seller_id,accessories,promo_requested,featured,featured_until,sold_message,video_url,accessory_photos,sold_price_gs,sold_price_usd,accessory_prices,buyer_public,promo_days,item_type,condition,fits,listing_fee';
+const BIKE_FIELDS = 'id,brand,model,year,km,price_gs,price_usd,kind,description,photos,status,bike_id,created_at,updated_at,sold_at,owner_type,seller_id,accessories,promo_requested,featured,featured_until,sold_message,video_url,accessory_photos,sold_price_gs,sold_price_usd,accessory_prices,buyer_public,promo_days,item_type,condition,fits,listing_fee,commission_accepted_at,sale_reported_at';
 async function withPrivate(b) {
   if (!b || !ACC.session) return b;
   const { data } = await sb.rpc('garage_bike_private', { p_bike: b.id });
@@ -873,10 +878,12 @@ function plansGrid(S) {
     h('span', { class: 'plan-tag' }, tag), h('h3', {}, title),
     h('p', { class: 'plan-price' }, price, unit ? h('small', {}, unit) : null),
     h('ul', {}, items.map((t) => h('li', {}, t))));
-  return h('div', { class: 'plans' },
+  const com = S.comision_pct ? `Comisión de N+1: ${pctTxt(S)} del precio final, solo si vendés` : 'Comisión de N+1 por venta, solo si vendés';
+  return h('div', { class: 'plans-wrap' }, h('div', { class: 'plans' },
     plan('', 'PARA EMPEZAR', 'Gratis', 'Gs. 0', '', [free === 1 ? 'Tu primera publicación, gratis' : `Tus primeras ${free} publicaciones, gratis`, 'Motos o accesorios', 'Revisión del equipo de N+1']),
     plan('', 'CADA VEZ QUE QUIERAS', 'Publicación extra', pub ? gs(String(pub)) : 'A definir', pub ? ' por publicación' : '', ['Para cada publicación después de la gratis', 'Se paga por transferencia', 'Se publica al confirmar el pago']),
-    plan('pro', 'PARA LOS QUE VENDEN SEGUIDO', 'Cuenta profesional', pro ? gs(String(pro)) : 'A definir', pro ? ' por mes' : '', ['Publicaciones sin límite', 'Sello "Vendedor profesional"', 'Ideal para tiendas y talleres']));
+    plan('pro', 'PARA CONCESIONARIAS Y TIENDAS', 'Cuenta profesional', pro ? gs(String(pro)) : 'A definir', pro ? ' por mes' : '', ['Publicaciones sin límite', 'Página propia y sello "Vendedor profesional"', 'Con contrato firmado con N+1'])),
+    h('p', { class: 'note', style: 'margin:12px 0 0' }, `En todos los planes: ${com.charAt(0).toLowerCase() + com.slice(1)}. Es la condición para publicar en el garage.`));
 }
 /** Tu plan (en "Mis publicaciones"): cuántas gratis usaste y la cuenta profesional para concesionarias */
 function planBox(S, sr, used, num) {
@@ -986,6 +993,16 @@ async function feeNotice(S, sr) {
   if ((count || 0) < free) return h('div', { class: 'note' }, 'Esta publicación es gratis.');
   return h('div', { class: 'note warn' }, `Ya usaste tu${free === 1 ? '' : 's'} ${free === 1 ? 'publicación gratis' : free + ' publicaciones gratis'}. Esta publicación cuesta ${pub ? gs(String(pub)) : 'un monto que te confirma el equipo'}: la podés cargar igual y se publica cuando el equipo confirme el pago. Con la `, h('a', { href: '#/mis-motos' }, 'cuenta profesional'), ' publicás sin límite.');
 }
+/** El vendedor avisó que vendió: cobrar la comisión y marcar como vendida (equipo) */
+function saleBox(b) {
+  if (!b.sale_reported_at || b.status === 'vendida' || b.owner_type !== 'particular') return null;
+  const base = b.price_usd ? null : b.price_gs;
+  const est = base && b.commission_pct != null ? Math.round((base * Number(b.commission_pct)) / 100) : null;
+  return h('div', { class: 'box review' },
+    h('h2', {}, 'El vendedor avisó que lo vendió'),
+    h('p', {}, `Avisó el ${fecha(b.sale_reported_at.slice(0, 10))}. Comisión aceptada: ${b.commission_pct != null ? b.commission_pct + '% del precio final' : 'la vigente al publicar'}${est ? ` (≈ ${gs(String(est))} sobre el precio publicado)` : ''}.`),
+    h('p', { class: 'muted' }, 'Coordiná el cobro con el vendedor. Después cargá abajo el precio final y pasá el estado a "Vendida".'));
+}
 /** Pago pendiente de una publicación (vendedor) */
 function feeBox(S) {
   const pub = numSet(S.precio_publicacion);
@@ -1005,7 +1022,7 @@ async function viewSell() {
     ['Cargá tu moto', 'Datos, precio, accesorios, fotos y, si tenés, el link de un video de Instagram, YouTube o TikTok. ¿Vendés solo un accesorio? También se puede, por separado.'],
     ['Subí la documentación', 'Cédula verde, habilitación y título o factura. Es privada: solo la ve el equipo de N+1.'],
     ['Revisión del equipo', 'Verificamos los datos y los papeles. Si falta algo, te avisamos en tu panel.'],
-    ['¡Publicada!', 'Tu moto aparece en el garage y los interesados te escriben directo a tu WhatsApp. La venta la acordás vos con el comprador.'],
+    ['¡Publicada!', `Tu moto aparece en el garage y los interesados te escriben directo a tu WhatsApp. La venta la acordás vos con el comprador; si se vende, le pagás a N+1 ${S.comision_pct ? 'el ' + pctTxt(S) : 'la comisión vigente'} del precio final.`],
   ];
   $main.replaceChildren(h('div', { class: 'wrap panel' },
     h('div', {}, h('span', { class: 'kicker' }, 'VENDÉ CON N+1'), h('h1', { class: 'page-title' }, 'Vendé tu moto con la confianza de N+1')),
@@ -1078,6 +1095,7 @@ async function viewMyBikes() {
         h('ol', { class: 'stepper' }, (isAcc(b) ? ACC_STEPS : SELLER_STEPS).map(([t, ok]) => h('li', { class: ok(b, d) ? 'done' : '' }, t))),
         h('p', { class: 'next' }, nextStepText(b, d)),
         PUBLIC.includes(b.status) ? h('p', { class: 'muted small' }, 'Estadísticas: ' + statsLine(statOf(b.id))) : null,
+        b.sale_reported_at && b.status !== 'vendida' ? h('p', { class: 'note', style: 'margin:0' }, `Avisaste que la vendiste el ${fecha(b.sale_reported_at.slice(0, 10))}. El equipo te contacta para la comisión${b.commission_pct != null ? ' (' + b.commission_pct + '% del precio final)' : ''} y la marca como vendida.`) : null,
         b.bike_id ? h('p', { class: 'muted small' }, 'Publicada desde la app N+1: los kilómetros que rodaste se muestran en la ficha.') : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? h('a', { class: 'btn small', href: `#/mis-motos/${b.id}` }, isAcc(b) ? 'Editar' : 'Editar y documentos') : null,
@@ -1085,6 +1103,11 @@ async function viewMyBikes() {
           PUBLIC.includes(b.status) ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           PUBLIC.includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver publicación') : h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Vista previa'),
           ['venta', 'reservada'].includes(b.status) && b.featured === 'ninguno' ? h('a', { class: 'btn small ghost', href: `#/mis-motos/${b.id}#destacar` }, '★ Destacar') : null,
+          ['venta', 'reservada'].includes(b.status) && !b.sale_reported_at ? h('button', { class: 'btn small', type: 'button', onclick: async () => {
+            if (!confirm(`¿Lo vendiste? Le avisamos al equipo de N+1 para coordinar la comisión${b.commission_pct != null ? ' (' + b.commission_pct + '% del precio final)' : ''} y marcarlo como vendido.`)) return;
+            const { error } = await sb.from('garage_bikes').update({ sale_reported_at: new Date().toISOString() }).eq('id', b.id);
+            toast(error ? 'No se pudo avisar' : 'Listo, el equipo ya sabe que lo vendiste'); viewMyBikes();
+          } }, isAcc(b) ? 'Lo vendí' : 'La vendí') : null,
           ['rechazada', 'retirada'].includes(b.status) ? h('button', { class: 'btn small', onclick: async () => {
             const { error } = await sb.from('garage_bikes').update({ status: 'revision' }).eq('id', b.id);
             toast(error ? 'No se pudo enviar' : 'Enviada a revisión'); viewMyBikes();
@@ -1199,7 +1222,10 @@ async function viewEditor(id, mode) {
       promo_requested: t.featured.value !== 'ninguno' ? null : b.promo_requested ?? null,
       listing_fee: t.fee.value,
     });
-    else if (id === 'nueva') row.seller_id = me.id;
+    else if (id === 'nueva') {
+      if (!document.getElementById('c-com')?.checked) return (err.textContent = 'Para publicar tenés que aceptar la comisión de N+1 por la venta.');
+      Object.assign(row, { seller_id: me.id, commission_accepted_at: new Date().toISOString() });
+    }
     if (team && row.status === 'vendida' && row.buyer_name && !row.buyer_consent && !confirm('El nombre del comprador no se va a mostrar porque no marcaste que dio permiso. ¿Guardar igual?')) return;
     busy(save, true);
     const q = id === 'nueva' ? sb.from('garage_bikes').insert(row).select('id,status').single() : sb.from('garage_bikes').update(row).eq('id', id).select('id,status').single();
@@ -1234,6 +1260,7 @@ async function viewEditor(id, mode) {
       h('label', { class: 'full', for: 'f-soldprice' }, 'Precio final de venta (opcional, en la misma moneda): si es distinto al publicado, la web muestra que se negoció', t.soldPrice),
       h('label', { class: 'full', for: 'f-soldmsg' }, 'Mensaje de agradecimiento (opcional)', t.soldMsg),
     ] : null,
+    id === 'nueva' && !team ? commissionCheck(S, 'esta moto') : null,
     err,
     h('div', { class: 'full row' }, save, h('a', { class: 'btn ghost', href: back }, 'Volver'),
       id !== 'nueva' ? h('a', { class: 'btn ghost', href: `#/moto/${id}` }, PUBLIC.includes(b.status) ? 'Ver publicación' : 'Vista previa') : null,
@@ -1242,6 +1269,7 @@ async function viewEditor(id, mode) {
   if (id === 'nueva' && !team) parts.push(await feeNotice(S, await mySeller()));
   if (id !== 'nueva' && team && ['revision', 'contrato'].includes(b.status)) parts.push(await reviewBox(b));
   if (id !== 'nueva' && team && b.promo_requested) parts.push(promoAdminBox(b, S));
+  if (id !== 'nueva' && team) parts.push(saleBox(b));
   if (id !== 'nueva' && !team && b.listing_fee === 'pendiente' && !['vendida', 'retirada'].includes(b.status)) parts.push(feeBox(S));
   parts.push(form);
   if (id !== 'nueva') {
@@ -1334,7 +1362,10 @@ async function viewAccEditor(id, mode, b0) {
       review_note: t.note.value.trim(), listing_fee: t.fee.value,
       promo_requested: t.featured.value !== 'ninguno' ? null : b.promo_requested ?? null,
     });
-    else if (id === 'nueva') row.seller_id = me.id;
+    else if (id === 'nueva') {
+      if (!document.getElementById('c-com')?.checked) return (err.textContent = 'Para publicar tenés que aceptar la comisión de N+1 por la venta.');
+      Object.assign(row, { seller_id: me.id, commission_accepted_at: new Date().toISOString() });
+    }
     busy(save, true);
     const q = id === 'nueva' ? sb.from('garage_bikes').insert(row).select('id,status').single() : sb.from('garage_bikes').update(row).eq('id', id).select('id,status').single();
     const { data, error } = await q;
@@ -1360,6 +1391,7 @@ async function viewAccEditor(id, mode, b0) {
       h('label', { for: 'f-fee' }, 'Cobro de la publicación', t.fee),
       h('label', { class: 'full', for: 'f-note' }, 'Nota para el vendedor (qué tiene que corregir)', t.note),
     ] : null,
+    id === 'nueva' && !team ? commissionCheck(S, 'este accesorio') : null,
     err,
     h('div', { class: 'full row' }, save, h('a', { class: 'btn ghost', href: back }, 'Volver'),
       id !== 'nueva' ? h('a', { class: 'btn ghost', href: `#/moto/${id}` }, PUBLIC.includes(b.status) ? 'Ver publicación' : 'Vista previa') : null,
@@ -1368,6 +1400,7 @@ async function viewAccEditor(id, mode, b0) {
   if (id === 'nueva' && !team) parts.push(await feeNotice(S, sr));
   if (id !== 'nueva' && team && b.status === 'revision') parts.push(await accReviewBox(b));
   if (id !== 'nueva' && team && b.promo_requested) parts.push(promoAdminBox(b, S));
+  if (id !== 'nueva' && team) parts.push(saleBox(b));
   if (id !== 'nueva' && !team && b.listing_fee === 'pendiente' && !['vendida', 'retirada'].includes(b.status)) parts.push(feeBox(S));
   parts.push(form);
   if (id !== 'nueva') {
@@ -1421,7 +1454,7 @@ async function reviewBox(b) {
   const pct = b.commission_pct ?? (S.comision_pct ? Number(S.comision_pct) : null);
   return h('div', { class: 'box review' },
     h('h2', {}, b.status === 'revision' ? 'Revisar esta moto' : 'Esperando el contrato firmado'),
-    b.owner_type === 'particular' ? h('p', { class: 'muted', style: 'margin:0 0 10px' }, 'Vendedor particular: no firma contrato con N+1. Al publicar, los interesados le escriben directo.') : null,
+    b.owner_type === 'particular' ? h('p', { class: 'muted', style: 'margin:0 0 10px' }, `Vendedor particular: no firma contrato; ${b.commission_accepted_at ? 'aceptó la comisión' + (b.commission_pct != null ? ' del ' + b.commission_pct + '%' : '') + ' al publicar' : 'publicó desde la app (aceptó los términos del garage)'}. Al publicar, los interesados le escriben directo.`) : null,
     feeLine(b, has('comprobante_pago')),
     b.owner_type === 'particular' ? h('p', { class: 'idline' }, h('b', {}, 'Identidad del vendedor: '), idBadge(ident?.status), ident ? ` ${ident.full_name} · C.I. ${ident.doc_number || '—'} ` : ' (todavía no completó la verificación) ',
       b.seller_id ? h('a', { href: `#/equipo/vendedor/${b.seller_id}` }, 'Ver') : null) : null,
@@ -1634,7 +1667,7 @@ OCTAVA – DATOS PERSONALES. N+1 usará los datos y documentos del VENDEDOR solo
 NOVENA – JURISDICCIÓN. Para cualquier diferencia, las partes se someten a los tribunales de la ciudad de Asunción, República del Paraguay.`;
 const CONTRATO_PRO_BASE = `PRIMERA – OBJETO. N+1 brinda a EL PROFESIONAL un espacio en el Garage N+1 (nmasuno.com.py) para publicar las motocicletas y accesorios que comercializa, con una página propia de su concesionaria o tienda.
 SEGUNDA – PLAN. EL PROFESIONAL puede publicar sin límite de cantidad mientras su cuenta profesional esté vigente. El precio mensual es el publicado en el sitio al momento de cada pago y se abona por adelantado por transferencia.
-TERCERA – VENTAS. Las ventas se acuerdan directamente entre EL PROFESIONAL y cada comprador. N+1 no es parte de esas operaciones, no cobra comisión sobre ellas y no responde por el estado, la documentación ni la entrega de lo vendido.
+TERCERA – VENTAS Y COMISIÓN. Las ventas se acuerdan directamente entre EL PROFESIONAL y cada comprador; N+1 no es parte de esas operaciones y no responde por el estado, la documentación ni la entrega de lo vendido. Por cada unidad vendida a un comprador que llegó por el Garage N+1, EL PROFESIONAL paga a N+1 la comisión indicada en este contrato sobre el precio final, dentro de los 5 días hábiles de la venta, y avisa la venta desde su panel.
 CUARTA – CONTENIDO. EL PROFESIONAL garantiza que lo que publica es real, de su propiedad o está autorizado a venderlo, y que los precios y fotos corresponden a cada unidad. N+1 puede revisar, pedir cambios, rechazar o retirar publicaciones que no cumplan los Términos de servicio.
 QUINTA – DATOS. EL PROFESIONAL autoriza a N+1 a mostrar el nombre, el logo, la ciudad y el WhatsApp de la concesionaria en el sitio. Los datos personales se tratan según la Política de privacidad de N+1.
 SEXTA – VIGENCIA. El contrato rige mientras la cuenta profesional esté paga. Si no se renueva, las publicaciones nuevas vuelven a cobrarse por unidad según el plan vigente.
@@ -1658,6 +1691,7 @@ async function viewProContract() {
       h('h3', {}, 'Datos del profesional'),
       line('Concesionaria o tienda', sr?.business_name), line('Ciudad', sr?.business_city), line('RUC', ''), line('Representante', sr?.full_name), line('Cédula de identidad N°', sr?.doc_number), line('WhatsApp', sr?.phone),
       line('Precio mensual vigente', proPrice ? gs(String(proPrice)) : ''),
+      line('Comisión de N+1 por venta', S.comision_pct ? `${pctTxt(S)} del precio final de venta` : ''),
       h('h3', {}, 'Cláusulas'),
       clauses.map((c) => h('p', { class: 'clause' }, c)),
       h('p', { class: 'clause' }, 'En prueba de conformidad, las partes firman dos ejemplares de un mismo tenor y a un solo efecto, indicando su aclaración y número de documento.'),
@@ -1901,14 +1935,14 @@ async function viewTeam() {
   }
   const isAdmin = ACC.role === 'admin';
   const [{ data: bikes }, { data: team }, { data: stats }, { data: sellers }] = await Promise.all([
-    sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,promo_days,owner_type,updated_at,bike_id,item_type,listing_fee').order('updated_at', { ascending: false }),
+    sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,promo_days,owner_type,updated_at,bike_id,item_type,listing_fee,sale_reported_at').order('updated_at', { ascending: false }),
     sb.rpc('garage_team_list'),
     sb.rpc('garage_stats'),
     sb.from('garage_sellers').select('user_id,full_name,doc_number,status,updated_at,pro_until,pro_requested,business_name,business_city,pro_contract,pro_contract_at').order('updated_at', { ascending: false }),
   ]);
   const idPend = (sellers || []).filter((x) => x.status === 'enviada');
   const all = bikes || [];
-  const pend = all.filter((b) => ['revision', 'contrato'].includes(b.status) || b.promo_requested || (b.listing_fee === 'pendiente' && !['vendida', 'retirada', 'rechazada'].includes(b.status)));
+  const pend = all.filter((b) => ['revision', 'contrato'].includes(b.status) || b.promo_requested || (b.sale_reported_at && b.status !== 'vendida') || (b.listing_fee === 'pendiente' && !['vendida', 'retirada', 'rechazada'].includes(b.status)));
   const proReq = (sellers || []).filter((x) => x.pro_requested);
   const pros = (sellers || []).filter((x) => x.pro_until && x.pro_until >= hoy());
   const row = (b) => {
@@ -1919,7 +1953,7 @@ async function viewTeam() {
     return h('div', { class: 'item wrapit' },
       h('div', { class: 'thumb' }, b.photos[0] ? h('img', { src: b.photos[0], alt: '' }) : bikeSvg()),
       h('div', { class: 'grow' }, h('b', {}, isAcc(b) ? itemName(b) : `${b.brand} ${b.model}${b.year ? ' ' + b.year : ''}`),
-        h('span', { class: 'muted' }, [isAcc(b) ? 'Accesorio' : null, b.owner_type === 'particular' ? 'Particular' : 'N+1', priceTxt(b) || 'sin precio', b.listing_fee === 'pendiente' ? 'falta pago de publicación' : null, b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] + (b.promo_days ? ' ' + b.promo_days + ' días' : '') : null].filter(Boolean).join(' · '))),
+        h('span', { class: 'muted' }, [isAcc(b) ? 'Accesorio' : null, b.owner_type === 'particular' ? 'Particular' : 'N+1', priceTxt(b) || 'sin precio', b.listing_fee === 'pendiente' ? 'falta pago de publicación' : null, b.sale_reported_at && b.status !== 'vendida' ? 'avisó que la vendió: cobrar comisión' : null, b.featured !== 'ninguno' ? '★ ' + PLANS[b.featured] : null, b.promo_requested ? 'pide ' + PLANS[b.promo_requested] + (b.promo_days ? ' ' + b.promo_days + ' días' : '') : null].filter(Boolean).join(' · '))),
       st,
       h('a', { class: 'btn small ghost', href: `#/equipo/moto/${b.id}` }, ['revision', 'contrato'].includes(b.status) || b.promo_requested ? 'Revisar' : 'Editar'),
       h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver'),
@@ -2021,8 +2055,8 @@ async function textsBox() {
     ['empresa_ruc', 'RUC', 'text', 'Ej.: 80012345-6'],
     ['empresa_domicilio', 'Domicilio', 'text', 'Ej.: Av. España 1234, Asunción'],
     ['empresa_correo', 'Correo de contacto', 'text', 'Ej.: contacto@nmasuno.com.py'],
-    ['h', 'Motos del garage N+1 (con contrato)'],
-    ['comision_pct', 'Comisión de N+1 en motos del garage con contrato (%) · vacío = a definir', 'num', '5'],
+    ['h', 'Comisión'],
+    ['comision_pct', 'Comisión de N+1 por venta (%) · para todos los vendedores · vacío = a definir', 'num', '5'],
     ['cotizacion_usd', 'Cotización del dólar para los filtros de precio (Gs. por USD)', 'num', '6800'],
     ['h', 'Planes para vender (Gs.) · vacío = "A definir"'],
     ['publicaciones_gratis', 'Publicaciones gratis por vendedor', 'num', '1'],
