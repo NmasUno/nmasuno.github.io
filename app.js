@@ -878,12 +878,11 @@ function plansGrid(S) {
     h('span', { class: 'plan-tag' }, tag), h('h3', {}, title),
     h('p', { class: 'plan-price' }, price, unit ? h('small', {}, unit) : null),
     h('ul', {}, items.map((t) => h('li', {}, t))));
-  const com = S.comision_pct ? `Comisión de N+1: ${pctTxt(S)} del precio final, solo si vendés` : 'Comisión de N+1 por venta, solo si vendés';
   return h('div', { class: 'plans-wrap' }, h('div', { class: 'plans' },
     plan('', 'PARA EMPEZAR', 'Gratis', 'Gs. 0', '', [free === 1 ? 'Tu primera publicación, gratis' : `Tus primeras ${free} publicaciones, gratis`, 'Motos o accesorios', 'Revisión del equipo de N+1']),
     plan('', 'CADA VEZ QUE QUIERAS', 'Publicación extra', pub ? gs(String(pub)) : 'A definir', pub ? ' por publicación' : '', ['Para cada publicación después de la gratis', 'Se paga por transferencia', 'Se publica al confirmar el pago']),
     plan('pro', 'PARA CONCESIONARIAS Y TIENDAS', 'Cuenta profesional', pro ? gs(String(pro)) : 'A definir', pro ? ' por mes' : '', ['Publicaciones sin límite', 'Página propia y sello "Vendedor profesional"', 'Con contrato firmado con N+1'])),
-    h('p', { class: 'note', style: 'margin:12px 0 0' }, `En todos los planes: ${com.charAt(0).toLowerCase() + com.slice(1)}. Es la condición para publicar en el garage.`));
+    h('p', { class: 'note', style: 'margin:12px 0 0' }, `En todos los planes, N+1 cobra ${S.comision_pct ? 'el ' + pctTxt(S) : 'una comisión'} del precio final solo si vendés. Es la condición para publicar en el garage.`));
 }
 /** Tu plan (en "Mis publicaciones"): cuántas gratis usaste y la cuenta profesional para concesionarias */
 function planBox(S, sr, used, num) {
