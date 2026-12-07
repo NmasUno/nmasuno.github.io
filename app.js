@@ -1962,7 +1962,7 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Moto de N+1'), h('a', { class: 'btn ghost', href: '#/equipo/moto/nueva-accesorio' }, '+ Accesorio de N+1'))),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-asoc', 'Asociados'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
@@ -1975,6 +1975,7 @@ async function viewTeam() {
     proBox(proReq, pros),
     await communityBox(),
     await postsBox(),
+    await partnersBox(),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).length})`),
       all.some((b) => b.owner_type !== 'particular' && !isAcc(b)) ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
@@ -2295,6 +2296,68 @@ async function communityBox() {
       h('div', { class: 'grow' }, h('b', {}, c.title), h('span', { class: 'muted' }, `${CH_KIND[c.kind]}: ${Number(c.goal).toLocaleString('es-PY')} · ${fecha(c.starts_on)} al ${fecha(c.ends_on)}${c.sponsor ? ' · ' + c.sponsor : ''}${c.prize ? ' · Premio: ' + c.prize : ''}`)),
       h('button', { class: 'btn small ghost', onclick: async () => { if (!confirm(`¿Borrar el reto "${c.title}"?`)) return; const { error } = await sb.from('challenges').delete().eq('id', c.id); toast(error ? 'No se pudo borrar' : 'Reto borrado'); if (!error) viewTeam(); } }, 'Borrar')))) : null,
     h('details', {}, h('summary', {}, '+ Crear un reto'), chForm));
+}
+
+/** Asociados de la app (talleres, lavaderos, etc.): se ven en la app, sección "Asociados" */
+const PARTNER_CATS = { taller: 'Taller', lavadero: 'Lavadero', repuestos: 'Repuestos', indumentaria: 'Indumentaria', gomeria: 'Gomería', concesionaria: 'Concesionaria', seguros: 'Seguros', otro: 'Otro' };
+async function partnersBox() {
+  const { data } = await sb.from('partners').select('*').order('sort').order('name');
+  const list = data || [];
+  const form = (x = {}) => {
+    const f = (name, label, attrs = {}) => h('label', {}, label, h('input', { name, value: x[name] ?? '', ...attrs }));
+    const cat = h('select', { name: 'category' }, Object.entries(PARTNER_CATS).map(([k, v]) => h('option', { value: k, selected: (x.category || 'taller') === k }, v)));
+    const logo = h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Logo' });
+    const active = h('input', { type: 'checkbox', checked: x.active !== false });
+    const el = h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
+      e.preventDefault();
+      const fd = new FormData(el);
+      const v = (k) => String(fd.get(k) || '').trim() || null;
+      const num = (k) => (v(k) ? Number(String(v(k)).replace(',', '.')) : null);
+      const row = { name: v('name'), category: cat.value, description: v('description'), benefit: v('benefit'), address: v('address'), city: v('city'), phone: v('phone'), whatsapp: v('whatsapp'), instagram: v('instagram'), lat: num('lat'), lng: num('lng'), sort: num('sort') ?? 100, active: active.checked };
+      if (!row.name) return toast('Poné el nombre del asociado');
+      if ((row.lat == null) !== (row.lng == null) || [row.lat, row.lng].some((n) => n != null && Number.isNaN(n))) return toast('Revisá la ubicación: latitud y longitud, las dos o ninguna');
+      const btn = el.querySelector('button[type=submit]');
+      busy(btn, true);
+      try {
+        if (logo.files[0]) {
+          const path = `${ACC.session.user.id}/asociado-${Date.now()}.jpg`;
+          const { error } = await sb.storage.from('garage').upload(path, await shrink(logo.files[0], 600), { contentType: 'image/jpeg' });
+          if (error) throw error;
+          row.logo_url = sb.storage.from('garage').getPublicUrl(path).data.publicUrl;
+        }
+        const { error } = x.id ? await sb.from('partners').update(row).eq('id', x.id) : await sb.from('partners').insert(row);
+        if (error) throw error;
+        toast(x.id ? 'Asociado actualizado' : 'Asociado agregado: ya se ve en la app');
+        viewTeam();
+      } catch (err) {
+        console.error(err);
+        toast('No se pudo guardar el asociado');
+        busy(btn, false);
+      }
+    } },
+      f('name', 'Nombre', { required: true }), h('label', {}, 'Rubro', cat),
+      f('benefit', 'Beneficio para la comunidad', { placeholder: 'Ej.: 10% de descuento en service' }), f('city', 'Ciudad'),
+      h('label', { class: 'full' }, 'Descripción', h('textarea', { name: 'description', rows: 2 }, x.description || '')),
+      f('address', 'Dirección'), f('whatsapp', 'WhatsApp', { placeholder: '0981 123 456' }),
+      f('phone', 'Teléfono'), f('instagram', 'Instagram', { placeholder: '@usuario' }),
+      f('lat', 'Latitud', { inputmode: 'decimal', placeholder: '-25.2820' }), f('lng', 'Longitud', { inputmode: 'decimal', placeholder: '-57.6350' }),
+      h('label', {}, 'Logo', logo), f('sort', 'Orden (menor sale primero)', { inputmode: 'numeric' }),
+      h('label', { class: 'check full' }, active, ' Visible en la app'),
+      h('div', { class: 'row full' }, h('button', { class: 'btn small', type: 'submit' }, x.id ? 'Guardar cambios' : 'Agregar asociado')));
+    return el;
+  };
+  return h('div', { class: 'box', id: 'p-asoc' }, h('h2', {}, `Asociados (${list.length})`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Talleres, lavaderos y comercios aliados. Aparecen en la app, en Comunidad > Asociados, con su beneficio y botones de WhatsApp, llamada y mapa.'),
+    list.length ? h('div', { class: 'list' }, list.map((x) => h('details', { class: 'item', style: 'display:block' },
+      h('summary', {}, h('b', {}, x.name), h('span', { class: 'muted' }, ` · ${PARTNER_CATS[x.category] || ''}${x.city ? ' · ' + x.city : ''}${x.active ? '' : ' · oculto'}`)),
+      form(x),
+      ACC.role === 'admin' ? h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+        if (!confirm(`¿Borrar a "${x.name}" de los asociados?`)) return;
+        const { error } = await sb.from('partners').delete().eq('id', x.id);
+        toast(error ? 'No se pudo borrar' : 'Asociado borrado');
+        if (!error) viewTeam();
+      } }, 'Borrar') : null))) : h('p', { class: 'muted' }, 'Todavía no hay asociados.'),
+    h('details', {}, h('summary', {}, '+ Agregar asociado'), form()));
 }
 
 async function postsBox() {
