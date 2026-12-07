@@ -479,3 +479,20 @@ button.promo-opt:hover,button.promo-opt:focus-visible{border-color:var(--green);
 .sim-preview{position:sticky;top:90px;display:flex;flex-direction:column;gap:8px}
 .sim-cap{font-size:12px;font-weight:700;color:#a8a8a8;text-transform:uppercase;letter-spacing:.08em}
 .sim-preview .card{pointer-events:none}
+.seller-box{display:flex;align-items:center;gap:12px;padding:12px 14px;margin:6px 0 14px;border:1px solid var(--line);border-radius:14px;background:#141414;color:var(--text);text-decoration:none}
+.seller-box img{width:44px;height:44px;border-radius:12px;object-fit:cover;background:#000}
+.seller-box div{display:flex;flex-direction:column;gap:2px}
+.seller-box span{color:#a8a8a8;font-size:14px}
+.seller-box small{color:var(--green);font-weight:700}
+.seller-box.dealer{border-color:var(--green)}
+.dealer-ini{display:inline-flex;align-items:center;justify-content:center;flex:none;width:44px;height:44px;border-radius:12px;background:var(--green);color:#0b0b0b;font-weight:900;font-size:20px}
+.dealer-ini.big{width:84px;height:84px;border-radius:20px;font-size:38px}
+.dealer-head{display:flex;flex-wrap:wrap;align-items:center;gap:18px;margin:8px 0 18px}
+.dealer-head>img{width:84px;height:84px;border-radius:20px;object-fit:cover;background:#000}
+.pro-details{width:100%;border-top:1px solid var(--line);padding-top:12px}
+.pro-details summary{cursor:pointer;font-weight:800;color:var(--green);min-height:32px}
+.pro-step{display:flex;gap:12px;padding:12px 0;border-top:1px dashed #2a2a2a}
+.pro-step .num{flex:none;display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:#262626;font-weight:800}
+.pro-step.done .num{background:var(--green);color:#0b0b0b}
+.form.tight{margin-top:8px;padding:0;background:none;border:0}
+.seller-box .dealer-ini{color:#0b0b0b;font-size:20px}

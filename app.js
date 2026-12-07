@@ -162,10 +162,22 @@ const soldTxt = (b) => (b.sold_price_usd ? `USD ${Number(b.sold_price_usd).toLoc
 // Precio publicado vs. precio final: muestra que el precio se puede negociar
 const negotiated = (b) => b.status === 'vendida' && priceTxt(b) && soldTxt(b) && priceTxt(b) !== soldTxt(b);
 const priceGs = (b) => b.price_gs || (b.price_usd ? b.price_usd * (RATE() || 7000) : null);
-function contactBtn(num, bike, cls = 'btn') {
+// Número de WhatsApp en formato internacional (595…) a partir de lo que cargó el vendedor (0981…)
+function waNum(phone) {
+  let d = String(phone || '').replace(/\D/g, '');
+  if (!d) return '';
+  if (d.startsWith('00')) d = d.slice(2);
+  if (d.startsWith('0')) d = '595' + d.slice(1);
+  else if (d.length === 9 && d.startsWith('9')) d = '595' + d;
+  return d.length >= 11 ? d : '';
+}
+function contactBtn(num, bike, cls = 'btn', sellerPhone) {
+  // Particulares: los interesados le escriben directo al vendedor (la venta la acuerda él)
+  const direct = bike && bike.owner_type === 'particular' ? waNum(sellerPhone) : '';
+  if (direct) num = direct;
   if (!num) return h('a', { class: cls, href: INSTAGRAM, target: '_blank', rel: 'noopener' }, ico(''), 'Consultar por Instagram');
   const msg = bike && isAcc(bike) ? `Hola, me interesa el accesorio ${itemName(bike)}${priceTxt(bike) ? ' (' + priceTxt(bike) + ')' : ''} que vi en el Garage N+1: ${shareUrl(bike)}` : bike ? `Hola, me interesa la ${bike.brand} ${bike.model}${bike.year ? ' ' + bike.year : ''}${priceTxt(bike) ? ' (' + priceTxt(bike) + ')' : ''} que vi en el Garage N+1: ${shareUrl(bike)}` : 'Hola, quiero consultar por las motos del garage N+1';
-  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener', onclick: () => bike && track(bike.id, 'whatsapp') }, ico(''), 'Consultar por WhatsApp');
+  return h('a', { class: cls, href: `https://wa.me/${num}?text=${encodeURIComponent(msg)}`, target: '_blank', rel: 'noopener', onclick: () => bike && track(bike.id, 'whatsapp') }, ico(''), direct ? 'Escribir al vendedor' : 'Consultar por WhatsApp');
 }
 
 // ---------- estadísticas y compartir ----------
@@ -359,7 +371,7 @@ async function viewVerify() {
   const err = h('p', { class: 'err full', role: 'alert' });
   const name = h('input', { id: 'v-name', required: true, minlength: 3, maxlength: 120, value: sr?.full_name || ACC.fullName || '' });
   const doc = h('input', { id: 'v-doc', required: true, minlength: 4, maxlength: 20, inputmode: 'numeric', value: sr?.doc_number || '' });
-  const phone = h('input', { id: 'v-phone', type: 'tel', maxlength: 30, value: sr?.phone || '' });
+  const phone = h('input', { id: 'v-phone', type: 'tel', maxlength: 30, required: true, placeholder: '0981 123 456', value: sr?.phone || '' });
   const files = {};
   const slots = await Promise.all(ID_PARTS.map(async ([k, t, hint]) => {
     files[k] = h('input', { type: 'file', accept: 'image/*', id: 'v-' + k, class: 'vh' });
@@ -375,6 +387,7 @@ async function viewVerify() {
     if (!sr?.terms_accepted_at && !document.getElementById('v-terms')?.checked) return (err.textContent = 'Tenés que aceptar los Términos y la Política de privacidad.');
     const row = { user_id: uid, full_name: name.value.trim(), doc_number: cleanDoc(doc.value), phone: phone.value.trim() };
     if (row.doc_number.length < 4) return (err.textContent = 'Revisá el número de cédula.');
+    if (!waNum(row.phone)) return (err.textContent = 'Poné tu número de WhatsApp (ej.: 0981 123 456): los interesados te escriben ahí.');
     if (!sr?.terms_accepted_at) Object.assign(row, { terms_accepted_at: new Date().toISOString(), terms_version: TERMS_VERSION });
     busy(btn, true);
     try {
@@ -408,7 +421,7 @@ async function viewVerify() {
     h('h2', { class: 'full' }, 'Tus datos'),
     h('label', { class: 'full', for: 'v-name' }, 'Nombre y apellido (como en la cédula)', name),
     h('label', { for: 'v-doc' }, 'Cédula de identidad N°', doc),
-    h('label', { for: 'v-phone' }, 'Teléfono', phone),
+    h('label', { for: 'v-phone' }, 'WhatsApp (los interesados en tus publicaciones te escriben acá)', phone),
     h('h2', { class: 'full', style: 'margin-top:8px' }, 'Fotos para verificar tu identidad'),
     h('div', { class: 'full idgrid' }, slots),
     !sr?.terms_accepted_at ? policiesCheck('v-terms') : h('p', { class: 'muted full small' }, `Aceptaste los Términos y la Política de privacidad el ${fecha(sr.terms_accepted_at.slice(0, 10))}.`),
@@ -681,14 +694,15 @@ async function viewBike(id) {
     sb.rpc('garage_app_stats', { p_garage_bike: id }),
     sb.rpc('garage_public_docs', { p_bike: id }),
     whatsapp(),
-    sb.rpc('garage_seller_pro', { p_bike: id }),
+    sb.rpc('garage_seller_public', { p_bike: id }),
   ]);
+  const sp = (Array.isArray(pro) ? pro[0] : pro) || null;
   if (!b) {
     setTitle('Moto no encontrada');
     $main.replaceChildren(h('div', { class: 'wrap' }, h('a', { class: 'back', href: '#/' }, '← Volver al garage'), h('div', { class: 'empty' }, h('h3', {}, 'Esta moto ya no está publicada'), 'Mirá las otras motos del garage.')));
     return;
   }
-  if (isAcc(b)) return viewAccessory(b, num, pro === true);
+  if (isAcc(b)) return viewAccessory(b, num, sp);
   setTitle(`${b.brand} ${b.model}`);
   if (PUBLIC.includes(b.status)) track(b.id, 'view');
   const main = photoBox(b.photos[0], `${b.brand} ${b.model}`, badgesFor(b));
@@ -720,7 +734,6 @@ async function viewBike(id) {
       h('div', { class: 'info' },
         h('span', { class: 'kicker' }, (KINDS[b.kind] || 'Moto').toUpperCase() + (b.year ? ' · ' + b.year : '')),
         h('h1', {}, `${b.brand} ${b.model}`),
-        pro === true ? h('span', { class: 'pro-tag' }, 'Vendedor profesional') : null,
         h('p', { class: 'price' }, b.status === 'vendida' ? (soldTxt(b) && !negotiated(b) ? `Vendida en ${soldTxt(b)}` : 'Vendida') : priceTxt(b) || 'Consultar precio'),
         negotiated(b) ? h('div', { class: 'neg' }, h('div', {}, h('span', {}, 'Precio publicado'), h('s', {}, priceTxt(b))), h('div', {}, h('span', {}, 'Precio final'), h('b', {}, soldTxt(b))), h('p', {}, 'En N+1 el precio se conversa: comprador y vendedor llegaron a un acuerdo. Si te interesa una moto, consultá sin compromiso.')) : null,
         h('div', { class: 'stats' },
@@ -732,8 +745,9 @@ async function viewBike(id) {
           h('b', {}, 'Documentación verificada por N+1'),
           h('ul', {}, verified.filter((k) => k !== 'contrato_firmado').map((k) => h('li', {}, '✓ ' + DOCS[k])), verified.includes('contrato_firmado') ? h('li', {}, '✓ Publicación con contrato firmado') : null)) : null,
         b.description ? h('p', { class: 'desc' }, linkify(b.description)) : null,
+        sellerBox(b, sp),
         h('div', { class: 'row' },
-          b.status !== 'vendida' ? contactBtn(num, b) : null,
+          b.status !== 'vendida' ? contactBtn(num, b, 'btn', sp?.phone) : null,
           vid ? h('a', { class: 'btn ghost', href: '#presentacion', onclick: (e) => { e.preventDefault(); document.getElementById('presentacion').scrollIntoView({ behavior: 'smooth' }); } }, 'Ver presentación') : null,
           PUBLIC.includes(b.status) ? h('button', { class: 'btn ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           favBtn(b, 'inline')))),
@@ -771,7 +785,17 @@ function gallery(b, alt) {
   } }, h('img', { src: u, alt: '', loading: 'lazy' }))));
   return h('div', { class: 'gal' }, main, b.photos.length > 1 ? thumbs : null);
 }
-function viewAccessory(b, num, pro) {
+/** Quién vende: concesionaria (profesional) o particular; los particulares acuerdan la venta directamente */
+function sellerBox(b, sp) {
+  if (b.owner_type !== 'particular') return h('div', { class: 'seller-box' }, h('img', { src: 'icon.png', alt: '' }), h('div', {}, h('b', {}, 'Lo vende el Garage N+1'), h('span', {}, 'Del garage, con el respaldo de N+1.')));
+  if (sp?.is_pro && sp.business_name) return h('a', { class: 'seller-box dealer', href: `#/concesionaria/${sp.seller_id}` },
+    sp.business_logo ? h('img', { src: sp.business_logo, alt: '' }) : h('span', { class: 'dealer-ini', 'aria-hidden': 'true' }, sp.business_name.slice(0, 1).toUpperCase()),
+    h('div', {}, h('b', {}, sp.business_name), h('span', {}, ['Concesionaria · Vendedor profesional', sp.business_city].filter(Boolean).join(' · ')), h('small', {}, 'Ver todas sus publicaciones ›')));
+  return h('div', { class: 'seller-box' }, h('span', { class: 'dealer-ini', 'aria-hidden': 'true' }, '✓'),
+    h('div', {}, h('b', {}, sp?.is_pro ? 'Vendedor profesional verificado por N+1' : 'Particular verificado por N+1'),
+      h('span', {}, 'N+1 verificó su identidad y revisó la publicación. La venta la acuerdan directamente comprador y vendedor.')));
+}
+function viewAccessory(b, num, sp) {
   setTitle(itemName(b));
   if (PUBLIC.includes(b.status)) track(b.id, 'view');
   $main.replaceChildren(h('div', { class: 'wrap' },
@@ -784,13 +808,13 @@ function viewAccessory(b, num, pro) {
         h('span', { class: 'kicker' }, [(ACC_KINDS[b.kind] || 'Accesorio').toUpperCase(), b.condition ? COND[b.condition].toUpperCase() : null].filter(Boolean).join(' · ')),
         h('h1', {}, b.model),
         h('p', { class: 'muted', style: 'margin:0' }, `Marca: ${b.brand}`),
-        pro ? h('span', { class: 'pro-tag' }, 'Vendedor profesional') : null,
         h('p', { class: 'price' }, b.status === 'vendida' ? 'Vendido' : priceTxt(b) || 'Consultar precio'),
         b.fits ? h('div', { class: 'checks' }, h('b', {}, 'Compatible con'), h('p', { style: 'margin:6px 0 0' }, b.fits)) : null,
         b.description ? h('p', { class: 'desc' }, linkify(b.description)) : null,
-        h('p', { class: 'muted small' }, 'Se vende por separado, sin moto. Coordiná la entrega con el equipo de N+1.'),
+        h('p', { class: 'muted small' }, 'Se vende por separado, sin moto.'),
+        sellerBox(b, sp),
         h('div', { class: 'row' },
-          b.status !== 'vendida' ? contactBtn(num, b) : null,
+          b.status !== 'vendida' ? contactBtn(num, b, 'btn', sp?.phone) : null,
           PUBLIC.includes(b.status) ? h('button', { class: 'btn ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           favBtn(b, 'inline'))))));
   window.scrollTo(0, 0);
@@ -854,39 +878,104 @@ function plansGrid(S) {
     plan('', 'CADA VEZ QUE QUIERAS', 'Publicación extra', pub ? gs(String(pub)) : 'A definir', pub ? ' por publicación' : '', ['Para cada publicación después de la gratis', 'Se paga por transferencia', 'Se publica al confirmar el pago']),
     plan('pro', 'PARA LOS QUE VENDEN SEGUIDO', 'Cuenta profesional', pro ? gs(String(pro)) : 'A definir', pro ? ' por mes' : '', ['Publicaciones sin límite', 'Sello "Vendedor profesional"', 'Ideal para tiendas y talleres']));
 }
-/** Tu plan (en "Mis publicaciones"): cuántas gratis usaste y pedir la cuenta profesional */
+/** Tu plan (en "Mis publicaciones"): cuántas gratis usaste y la cuenta profesional para concesionarias */
 function planBox(S, sr, used, num) {
   const free = numSet(S.publicaciones_gratis) || 1;
   const pub = numSet(S.precio_publicacion);
   const proPrice = numSet(S.precio_pro_mes);
   const isPro = !!sr?.pro_until && sr.pro_until >= hoy();
+  const uid = ACC.session.user.id;
+  const head = h('div', {},
+    h('span', { class: 'kicker' }, 'TU PLAN'),
+    h('h2', { style: 'margin:4px 0 6px' }, isPro ? `Cuenta profesional${sr.business_name ? ' · ' + sr.business_name : ''}` : 'Gratis'),
+    isPro ? h('p', { style: 'margin:0' }, `Publicaciones sin límite hasta el ${fecha(sr.pro_until)}. `, h('a', { href: `#/concesionaria/${uid}` }, 'Ver la página de tu concesionaria'), '.')
+      : h('p', { style: 'margin:0' }, `Usaste ${Math.min(used, free)} de ${free} ${free === 1 ? 'publicación gratis' : 'publicaciones gratis'}.`,
+        used >= free ? ` Cada publicación nueva cuesta ${pub ? gs(String(pub)) : 'un monto que te confirma el equipo'}.` : ''));
+  if (!sr || !sellerReady(sr)) return h('div', { class: 'box plan-box' }, head, h('p', { class: 'muted', style: 'margin:0' }, '¿Tenés una concesionaria o tienda? Verificá tu identidad y después podés pedir la cuenta profesional.'));
+  // 1) Datos de la concesionaria
+  const bn = h('input', { id: 'pb-name', maxlength: 80, value: sr.business_name || '', placeholder: 'Ej.: Moto Center Asunción' });
+  const bc = h('input', { id: 'pb-city', maxlength: 60, value: sr.business_city || '', placeholder: 'Ej.: Asunción' });
+  const logoIn = h('input', { id: 'pb-logo', type: 'file', accept: 'image/*' });
+  const saveBiz = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    const row = { business_name: bn.value.trim() || null, business_city: bc.value.trim() || null };
+    if (!row.business_name) return toast('Poné el nombre de tu concesionaria');
+    busy(saveBiz, true);
+    try {
+      const f = logoIn.files[0];
+      if (f) {
+        const blob = await shrink(f, 600);
+        const path = `${uid}/logo-${Date.now()}.jpg`;
+        const { error } = await sb.storage.from('garage').upload(path, blob, { contentType: 'image/jpeg' });
+        if (error) throw error;
+        row.business_logo = sb.storage.from('garage').getPublicUrl(path).data.publicUrl;
+      }
+      const { error } = await sb.from('garage_sellers').update(row).eq('user_id', uid);
+      if (error) throw error;
+      toast('Datos de la concesionaria guardados');
+      viewMyBikes();
+    } catch {
+      toast('No se pudieron guardar los datos');
+    } finally {
+      busy(saveBiz, false);
+    }
+  } }, 'Guardar datos');
+  // 2) Contrato con N+1
+  const ctrIn = h('input', { id: 'pb-ctr', type: 'file', accept: 'image/*,application/pdf', 'aria-label': 'Contrato firmado' });
+  const upCtr = h('button', { class: 'btn small', type: 'button', onclick: async () => {
+    const f = ctrIn.files[0];
+    if (!f) return toast('Elegí el contrato firmado (foto o PDF)');
+    if (f.size > 10 * 1024 * 1024) return toast('El archivo pesa más de 10 MB');
+    busy(upCtr, true);
+    try {
+      const isPdf = f.type === 'application/pdf';
+      const path = `${uid}/contrato-pro-${Date.now()}.${isPdf ? 'pdf' : 'jpg'}`;
+      const { error } = await sb.storage.from('garage-id').upload(path, isPdf ? f : await shrink(f, 2200), { contentType: isPdf ? 'application/pdf' : 'image/jpeg' });
+      if (error) throw error;
+      const { error: e2 } = await sb.from('garage_sellers').update({ pro_contract: path, pro_contract_at: new Date().toISOString() }).eq('user_id', uid);
+      if (e2) throw e2;
+      toast('Contrato subido');
+      viewMyBikes();
+    } catch {
+      toast('No se pudo subir el contrato');
+    } finally {
+      busy(upCtr, false);
+    }
+  } }, 'Subir contrato firmado');
+  // 3) Pedido y pago
   const months = h('select', { id: 'pro-m', 'aria-label': 'Meses de cuenta profesional' }, PRO_MONTHS.map((m) => h('option', { value: m }, `${m} ${m === 1 ? 'mes' : 'meses'}${proPrice ? ' · ' + gs(String(proPrice * m)) : ''}`)));
   const ask = async (m) => {
-    const { error } = await sb.from('garage_sellers').update({ pro_requested: m }).eq('user_id', ACC.session.user.id);
+    const { error } = await sb.from('garage_sellers').update({ pro_requested: m }).eq('user_id', uid);
     toast(error ? 'No se pudo enviar el pedido' : m ? 'Pedido enviado. Transferí y mandá el comprobante.' : 'Pedido cancelado');
     viewMyBikes();
   };
-  const waMsg = (m) => `Hola, pedí la cuenta profesional del Garage N+1 por ${m} ${m === 1 ? 'mes' : 'meses'}. Te mando el comprobante de la transferencia.`;
-  return h('div', { class: 'box plan-box' + (isPro ? ' is-pro' : '') },
-    h('div', { class: 'grow' },
-      h('span', { class: 'kicker' }, 'TU PLAN'),
-      h('h2', { style: 'margin:4px 0 6px' }, isPro ? 'Cuenta profesional' : 'Gratis'),
-      isPro ? h('p', { style: 'margin:0' }, `Publicaciones sin límite hasta el ${fecha(sr.pro_until)}.`)
-        : h('p', { style: 'margin:0' }, `Usaste ${Math.min(used, free)} de ${free} ${free === 1 ? 'publicación gratis' : 'publicaciones gratis'}.`,
-          used >= free ? ` Cada publicación nueva cuesta ${pub ? gs(String(pub)) : 'un monto que te confirma el equipo'}, o pasate a la cuenta profesional y publicá sin límite.` : '')),
-    !sr ? h('p', { class: 'muted', style: 'margin:0' }, 'Para pedir la cuenta profesional, primero verificá tu identidad.')
-      : sr.pro_requested ? h('div', { class: 'note' },
-        h('p', { style: 'margin:0 0 8px' }, `Pediste la cuenta profesional por ${sr.pro_requested} ${sr.pro_requested === 1 ? 'mes' : 'meses'}${proPrice ? ' (' + gs(String(proPrice * sr.pro_requested)) + ')' : ''}. Transferí y mandanos el comprobante: el equipo la activa.`),
-        S.datos_transferencia ? h('p', { style: 'white-space:pre-line;margin:0 0 8px' }, h('b', {}, 'Datos para transferir:\n'), S.datos_transferencia) : null,
-        h('div', { class: 'row' },
-          num ? h('a', { class: 'btn small', href: `https://wa.me/${num}?text=${encodeURIComponent(waMsg(sr.pro_requested))}`, target: '_blank', rel: 'noopener' }, ico(''), 'Mandar comprobante') : null,
-          h('button', { class: 'btn small ghost', type: 'button', onclick: () => ask(null) }, 'Cancelar pedido')))
-      : h('div', { class: 'row' }, months,
-        h('button', { class: 'btn small', type: 'button', onclick: () => {
-          const m = Number(months.value);
-          if (!confirm(`¿Pedir la cuenta profesional por ${m} ${m === 1 ? 'mes' : 'meses'}${proPrice ? ' (' + gs(String(proPrice * m)) + ')' : ''}? Después transferís y mandás el comprobante.`)) return;
-          ask(m);
-        } }, isPro ? 'Extender cuenta profesional' : 'Hacerme profesional')));
+  const waMsg = (m) => `Hola, pedí la cuenta profesional del Garage N+1 por ${m} ${m === 1 ? 'mes' : 'meses'}${sr.business_name ? ' para ' + sr.business_name : ''}. Te mando el comprobante de la transferencia.`;
+  const hasBiz = !!sr.business_name;
+  const hasCtr = !!sr.pro_contract;
+  const step = (n, title, done, ...body) => h('div', { class: 'pro-step' + (done ? ' done' : '') }, h('span', { class: 'num' }, done ? '✓' : String(n)), h('div', { class: 'grow' }, h('b', {}, title), ...body));
+  return h('div', { class: 'box plan-box' + (isPro ? ' is-pro' : '') }, head,
+    h('details', { class: 'pro-details', open: !!sr.pro_requested || (!isPro && (hasBiz || hasCtr)) },
+      h('summary', {}, isPro ? 'Datos de tu concesionaria y renovación' : '¿Tenés una concesionaria? Cuenta profesional: publicaciones sin límite'),
+      h('p', { class: 'muted' }, `La cuenta profesional es para concesionarias y tiendas: publicaciones sin límite, sello "Vendedor profesional" y una página propia en el garage${proPrice ? ', por ' + gs(String(proPrice)) + ' al mes' : ''}. Requiere un contrato con N+1.`),
+      step(1, 'Datos de tu concesionaria', hasBiz,
+        h('div', { class: 'form tight' }, h('label', { for: 'pb-name' }, 'Nombre', bn), h('label', { for: 'pb-city' }, 'Ciudad', bc),
+          h('label', { class: 'full', for: 'pb-logo' }, `Logo (opcional)${sr.business_logo ? ' · ya cargado' : ''}`, logoIn), h('div', { class: 'full' }, saveBiz))),
+      step(2, 'Contrato con N+1', hasCtr,
+        h('p', { class: 'muted', style: 'margin:4px 0 8px' }, hasCtr ? `Subiste el contrato firmado el ${fecha(sr.pro_contract_at.slice(0, 10))}.` : 'Descargalo, imprimilo, firmalo y subilo escaneado o en foto.'),
+        h('div', { class: 'row' }, h('a', { class: 'btn small ghost', href: '#/contrato-pro' }, 'Ver e imprimir el contrato'), ctrIn, upCtr)),
+      step(3, isPro ? 'Renovar' : 'Pedir la cuenta y pagar', false,
+        sr.pro_requested ? h('div', { class: 'note' },
+          h('p', { style: 'margin:0 0 8px' }, `Pediste ${sr.pro_requested} ${sr.pro_requested === 1 ? 'mes' : 'meses'}${proPrice ? ' (' + gs(String(proPrice * sr.pro_requested)) + ')' : ''}. Transferí y mandanos el comprobante: el equipo la activa.`),
+          S.datos_transferencia ? h('p', { style: 'white-space:pre-line;margin:0 0 8px' }, h('b', {}, 'Datos para transferir:\n'), S.datos_transferencia) : null,
+          h('div', { class: 'row' },
+            num ? h('a', { class: 'btn small', href: `https://wa.me/${num}?text=${encodeURIComponent(waMsg(sr.pro_requested))}`, target: '_blank', rel: 'noopener' }, ico('\uf425'), 'Mandar comprobante') : null,
+            h('button', { class: 'btn small ghost', type: 'button', onclick: () => ask(null) }, 'Cancelar pedido')))
+          : h('div', { class: 'row' }, months,
+            h('button', { class: 'btn small', type: 'button', onclick: () => {
+              if (!hasBiz || !hasCtr) return toast('Primero completá los datos de tu concesionaria y subí el contrato firmado');
+              const m = Number(months.value);
+              if (!confirm(`¿Pedir la cuenta profesional por ${m} ${m === 1 ? 'mes' : 'meses'}${proPrice ? ' (' + gs(String(proPrice * m)) + ')' : ''}? Después transferís y mandás el comprobante.`)) return;
+              ask(m);
+            } }, isPro ? 'Renovar' : 'Pedir cuenta profesional')))));
 }
 /** Aviso antes de cargar una publicación nueva: si es gratis o si se paga */
 async function feeNotice(S, sr) {
@@ -911,14 +1000,12 @@ async function viewSell() {
   setTitle('Vender con N+1');
   const [S, { data: sampleRows }] = await Promise.all([settings(), sb.from('garage_bikes').select(LIST_FIELDS).in('status', ['venta', 'reservada']).eq('item_type', 'moto').order('created_at', { ascending: false }).limit(1)]);
   const sample = sampleRows?.[0] || { id: 'demo', brand: 'Tu', model: 'moto', year: 2022, km: 8000, price_gs: 45000000, kind: 'deportiva', photos: [], status: 'venta', featured: 'ninguno', owner_type: 'particular', item_type: 'moto' };
-  const pct = S.comision_pct ? `${S.comision_pct}%` : 'un porcentaje';
   const steps = [
     ['Creá tu cuenta y verificá tu identidad', 'Creás tu cuenta (o entrás con la de la app N+1), aceptás nuestras políticas y subís tu cédula (frente y dorso) y una selfie con la cédula. La selfie es solo para confirmar que sos el titular de la cédula: no se publica ni se comparte.'],
     ['Cargá tu moto', 'Datos, precio, accesorios, fotos y, si tenés, el link de un video de Instagram, YouTube o TikTok. ¿Vendés solo un accesorio? También se puede, por separado.'],
     ['Subí la documentación', 'Cédula verde, habilitación y título o factura. Es privada: solo la ve el equipo de N+1.'],
     ['Revisión del equipo', 'Verificamos los datos y los papeles. Si falta algo, te avisamos en tu panel.'],
-    ['Firmá el contrato', 'Lo descargás, lo imprimís, lo firmás con tu aclaración y número de cédula, y lo subís escaneado o en foto.'],
-    ['¡Publicada!', `Tu moto aparece en el garage. Si se vende por N+1, N+1 cobra ${pct} del precio de venta.`],
+    ['¡Publicada!', 'Tu moto aparece en el garage y los interesados te escriben directo a tu WhatsApp. La venta la acordás vos con el comprador.'],
   ];
   $main.replaceChildren(h('div', { class: 'wrap panel' },
     h('div', {}, h('span', { class: 'kicker' }, 'VENDÉ CON N+1'), h('h1', { class: 'page-title' }, 'Vendé tu moto con la confianza de N+1')),
@@ -942,8 +1029,7 @@ async function viewSell() {
 const SELLER_STEPS = [
   ['Datos y fotos', (b) => true],
   ['Documentación', (b, docs) => docs.some((d) => d.kind === 'cedula_verde') && docs.some((d) => d.kind === 'habilitacion')],
-  ['Revisión', (b) => ['contrato', 'venta', 'reservada', 'vendida'].includes(b.status)],
-  ['Contrato firmado', (b, docs) => docs.some((d) => d.kind === 'contrato_firmado')],
+  ['Revisión', (b) => ['venta', 'reservada', 'vendida'].includes(b.status)],
   ['Publicada', (b) => PUBLIC.includes(b.status)],
 ];
 const ACC_STEPS = [
@@ -962,7 +1048,7 @@ function nextStepText(b, docs) {
   if (b.status === 'contrato') return has('contrato_firmado') ? 'Recibimos el contrato firmado. El equipo lo revisa y publica tu moto.' : 'Aprobada. Descargá el contrato, imprimilo, firmalo y subilo escaneado o en foto.';
   if (b.status === 'vendida') return '¡Vendida! Gracias por confiar en N+1.';
   if (b.promo_requested) return `Pediste que sea ${PLANS[b.promo_requested].toLowerCase()}: cuando el equipo confirme tu pago, se activa.`;
-  return 'Tu moto está publicada en el garage.';
+  return 'Tu moto está publicada. Los interesados te escriben directo a tu WhatsApp.';
 }
 async function viewMyBikes() {
   setTitle('Mis publicaciones');
@@ -995,7 +1081,7 @@ async function viewMyBikes() {
         b.bike_id ? h('p', { class: 'muted small' }, 'Publicada desde la app N+1: los kilómetros que rodaste se muestran en la ficha.') : null,
         h('div', { class: 'row' },
           b.status !== 'vendida' ? h('a', { class: 'btn small', href: `#/mis-motos/${b.id}` }, isAcc(b) ? 'Editar' : 'Editar y documentos') : null,
-          !isAcc(b) && ['contrato', 'venta', 'reservada', 'vendida'].includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/contrato/${b.id}` }, 'Ver contrato') : null,
+          !isAcc(b) && b.status === 'contrato' ? h('a', { class: 'btn small ghost', href: `#/contrato/${b.id}` }, 'Ver contrato') : null,
           PUBLIC.includes(b.status) ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => shareBike(b) }, 'Compartir') : null,
           PUBLIC.includes(b.status) ? h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver publicación') : h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Vista previa'),
           ['venta', 'reservada'].includes(b.status) && b.featured === 'ninguno' ? h('a', { class: 'btn small ghost', href: `#/mis-motos/${b.id}#destacar` }, '★ Destacar') : null,
@@ -1160,7 +1246,7 @@ async function viewEditor(id, mode) {
   parts.push(form);
   if (id !== 'nueva') {
     parts.push(await docsBox(b, team));
-    if (!team && ['contrato', 'venta', 'reservada'].includes(b.status)) parts.push(h('div', { class: 'box' }, h('h2', {}, 'Contrato'), h('p', { class: 'muted' }, 'Descargalo, imprimilo, firmalo y subilo arriba como "Contrato firmado".'), h('a', { class: 'btn', href: `#/contrato/${b.id}` }, 'Ver e imprimir el contrato')));
+    if (!team && b.status === 'contrato') parts.push(h('div', { class: 'box' }, h('h2', {}, 'Contrato'), h('p', { class: 'muted' }, 'Descargalo, imprimilo, firmalo y subilo arriba como "Contrato firmado".'), h('a', { class: 'btn', href: `#/contrato/${b.id}` }, 'Ver e imprimir el contrato')));
     if (!team && ['venta', 'reservada'].includes(b.status)) parts.push(await promoSellerBox(b, S));
     parts.push(await historyBox(id, mode));
   }
@@ -1335,6 +1421,7 @@ async function reviewBox(b) {
   const pct = b.commission_pct ?? (S.comision_pct ? Number(S.comision_pct) : null);
   return h('div', { class: 'box review' },
     h('h2', {}, b.status === 'revision' ? 'Revisar esta moto' : 'Esperando el contrato firmado'),
+    b.owner_type === 'particular' ? h('p', { class: 'muted', style: 'margin:0 0 10px' }, 'Vendedor particular: no firma contrato con N+1. Al publicar, los interesados le escriben directo.') : null,
     feeLine(b, has('comprobante_pago')),
     b.owner_type === 'particular' ? h('p', { class: 'idline' }, h('b', {}, 'Identidad del vendedor: '), idBadge(ident?.status), ident ? ` ${ident.full_name} · C.I. ${ident.doc_number || '—'} ` : ' (todavía no completó la verificación) ',
       b.seller_id ? h('a', { href: `#/equipo/vendedor/${b.seller_id}` }, 'Ver') : null) : null,
@@ -1342,8 +1429,18 @@ async function reviewBox(b) {
       h('li', {}, has('cedula_verde') ? '✓' : '✗', ' Cédula verde', has('cedula_verde', true) ? ' (verificada)' : ''),
       h('li', {}, has('habilitacion') ? '✓' : '✗', ' Habilitación', has('habilitacion', true) ? ' (verificada)' : ''),
       h('li', {}, has('titulo') ? '✓' : '–', ' Título / factura'),
-      h('li', {}, has('contrato_firmado') ? '✓' : '✗', ' Contrato firmado', has('contrato_firmado', true) ? ' (verificado)' : '')),
-    b.status === 'revision' ? h('div', { class: 'row' },
+      b.owner_type !== 'particular' ? h('li', {}, has('contrato_firmado') ? '✓' : '–', ' Contrato firmado (solo motos del garage N+1)', has('contrato_firmado', true) ? ' (verificado)' : '') : null),
+    b.status === 'revision' && b.owner_type === 'particular' ? h('div', { class: 'row' },
+      h('button', { class: 'btn', onclick: () => {
+        if (!idOk && !confirm('La identidad del vendedor todavía no está aprobada. ¿Publicar igual?')) return;
+        if (b.listing_fee === 'pendiente' && !confirm('Todavía no se confirmó el pago de esta publicación. ¿Publicar igual?')) return;
+        setStatus('venta', { review_note: '' }, '¡Publicada en el garage!');
+      } }, 'Aprobar y publicar'),
+      h('button', { class: 'btn ghost', onclick: () => {
+        if (!note()) return toast('Escribí en "Nota para el vendedor" qué tiene que corregir');
+        setStatus('rechazada', { review_note: note() }, 'Se le pidieron cambios al vendedor');
+      } }, 'Pedir cambios')) : null,
+    b.status === 'revision' && b.owner_type !== 'particular' ? h('div', { class: 'row' },
       h('button', { class: 'btn', onclick: () => {
         if (!idOk && !confirm('La identidad del vendedor todavía no está aprobada. ¿Aprobar la moto igual?')) return;
         if (pct == null && !confirm('Todavía no cargaste la comisión (en Textos y venta, o en esta moto). El contrato va a salir con el porcentaje en blanco. ¿Seguir?')) return;
@@ -1535,6 +1632,68 @@ SEXTA – PUBLICACIÓN DESTACADA. Los pagos por destacar o fijar la publicación
 SÉPTIMA – DURACIÓN. Este contrato rige desde su firma hasta la venta de la motocicleta o hasta que cualquiera de las partes lo dé por terminado avisando por escrito, sin perjuicio de la cláusula quinta.
 OCTAVA – DATOS PERSONALES. N+1 usará los datos y documentos del VENDEDOR solo para verificar la motocicleta y gestionar la venta, y no los publicará.
 NOVENA – JURISDICCIÓN. Para cualquier diferencia, las partes se someten a los tribunales de la ciudad de Asunción, República del Paraguay.`;
+const CONTRATO_PRO_BASE = `PRIMERA – OBJETO. N+1 brinda a EL PROFESIONAL un espacio en el Garage N+1 (nmasuno.com.py) para publicar las motocicletas y accesorios que comercializa, con una página propia de su concesionaria o tienda.
+SEGUNDA – PLAN. EL PROFESIONAL puede publicar sin límite de cantidad mientras su cuenta profesional esté vigente. El precio mensual es el publicado en el sitio al momento de cada pago y se abona por adelantado por transferencia.
+TERCERA – VENTAS. Las ventas se acuerdan directamente entre EL PROFESIONAL y cada comprador. N+1 no es parte de esas operaciones, no cobra comisión sobre ellas y no responde por el estado, la documentación ni la entrega de lo vendido.
+CUARTA – CONTENIDO. EL PROFESIONAL garantiza que lo que publica es real, de su propiedad o está autorizado a venderlo, y que los precios y fotos corresponden a cada unidad. N+1 puede revisar, pedir cambios, rechazar o retirar publicaciones que no cumplan los Términos de servicio.
+QUINTA – DATOS. EL PROFESIONAL autoriza a N+1 a mostrar el nombre, el logo, la ciudad y el WhatsApp de la concesionaria en el sitio. Los datos personales se tratan según la Política de privacidad de N+1.
+SEXTA – VIGENCIA. El contrato rige mientras la cuenta profesional esté paga. Si no se renueva, las publicaciones nuevas vuelven a cobrarse por unidad según el plan vigente.
+SÉPTIMA – RESCISIÓN. Cualquiera de las partes puede terminar el contrato avisando por escrito. Los meses ya pagados no se reintegran, salvo lo previsto en la Política de reembolso.
+OCTAVA – JURISDICCIÓN. Para cualquier controversia, las partes se someten a los tribunales ordinarios de la ciudad de Asunción, República del Paraguay.`;
+async function viewProContract() {
+  setTitle('Contrato de cuenta profesional');
+  if (!ACC.session) return loginForm('#/contrato-pro', 'Entrá con tu cuenta para ver el contrato.');
+  const [sr, S] = await Promise.all([mySeller(), settings()]);
+  const draft = S.contrato_aprobado !== 'si';
+  const clauses = (S.contrato_pro_clausulas || CONTRATO_PRO_BASE).split('\n').map((x) => x.trim()).filter(Boolean);
+  const line = (label, value) => h('p', {}, h('b', {}, label + ': '), value || '______________________________');
+  const proPrice = numSet(S.precio_pro_mes);
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('div', { class: 'row noprint' }, h('button', { class: 'btn', onclick: () => window.print() }, 'Imprimir o guardar como PDF'), h('a', { class: 'btn ghost', href: '#/mis-motos' }, 'Volver')),
+    h('p', { class: 'muted noprint' }, 'Imprimilo, completá los datos que faltan, firmalo y subilo en "Mis publicaciones" › Cuenta profesional.'),
+    h('article', { class: 'contract' + (draft ? ' draft' : '') },
+      draft ? h('div', { class: 'draft-mark' }, 'MODELO EN REVISIÓN LEGAL') : null,
+      h('div', { class: 'c-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'CONTRATO DE CUENTA PROFESIONAL'), h('span', {}, 'Garage N+1 · concesionarias y tiendas'))),
+      h('p', {}, `En la ciudad de ______________, a los ____ días del mes de ______________ de ${new Date().getFullYear()}, entre N+1 (en adelante "N+1") y ${sr?.business_name || '______________________________'}, representada por ${sr?.full_name || '______________________________'} (en adelante "EL PROFESIONAL"), se celebra el presente contrato.`),
+      h('h3', {}, 'Datos del profesional'),
+      line('Concesionaria o tienda', sr?.business_name), line('Ciudad', sr?.business_city), line('RUC', ''), line('Representante', sr?.full_name), line('Cédula de identidad N°', sr?.doc_number), line('WhatsApp', sr?.phone),
+      line('Precio mensual vigente', proPrice ? gs(String(proPrice)) : ''),
+      h('h3', {}, 'Cláusulas'),
+      clauses.map((c) => h('p', { class: 'clause' }, c)),
+      h('p', { class: 'clause' }, 'En prueba de conformidad, las partes firman dos ejemplares de un mismo tenor y a un solo efecto, indicando su aclaración y número de documento.'),
+      h('div', { class: 'signs' },
+        h('div', {}, h('i', { class: 'sigline' }), h('span', {}, h('b', {}, 'Firma del profesional')), h('span', {}, 'Aclaración: ', sr?.full_name ? h('u', {}, sr.full_name) : '______________________________'), h('span', {}, 'C.I. N°: ', sr?.doc_number ? h('u', {}, sr.doc_number) : '______________________')),
+        h('div', {}, h('i', { class: 'sigline' }), h('span', {}, h('b', {}, 'Firma por N+1')), h('span', {}, 'Aclaración: ______________________________'), h('span', {}, 'C.I. N°: ______________________'))),
+      h('p', { class: 'muted small' }, 'Fecha: ____ / ____ / ________'))));
+  window.scrollTo(0, 0);
+}
+/** Página pública de una concesionaria con cuenta profesional */
+async function viewDealer(uid) {
+  const [{ data: d }, { data: rows }, num] = await Promise.all([
+    sb.rpc('garage_dealer', { p_user: uid }),
+    sb.from('garage_bikes').select(LIST_FIELDS).eq('seller_id', uid).in('status', ['venta', 'reservada']).order('created_at', { ascending: false }),
+    whatsapp(),
+  ]);
+  const dl = (Array.isArray(d) ? d[0] : d) || null;
+  if (!dl) {
+    setTitle('Concesionaria');
+    $main.replaceChildren(h('div', { class: 'wrap' }, h('a', { class: 'back', href: '#/' }, '← Volver al garage'), h('div', { class: 'empty' }, h('h3', {}, 'Esta página no está disponible'), 'Mirá las motos del garage.')));
+    return;
+  }
+  setTitle(dl.business_name);
+  const list = (rows || []).sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
+  const wa = waNum(dl.phone) || num;
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('a', { class: 'back', href: '#/' }, '← Volver al garage'),
+    h('div', { class: 'dealer-head' },
+      dl.business_logo ? h('img', { src: dl.business_logo, alt: `Logo de ${dl.business_name}` }) : h('span', { class: 'dealer-ini big', 'aria-hidden': 'true' }, dl.business_name.slice(0, 1).toUpperCase()),
+      h('div', { class: 'grow' }, h('span', { class: 'kicker' }, ['CONCESIONARIA', dl.business_city ? dl.business_city.toUpperCase() : null].filter(Boolean).join(' · ')), h('h1', { class: 'page-title', style: 'margin:4px 0' }, dl.business_name),
+        h('span', { class: 'pro-tag' }, 'Vendedor profesional verificado por N+1')),
+      wa ? h('a', { class: 'btn', href: `https://wa.me/${wa}?text=${encodeURIComponent('Hola, vi su concesionaria en el Garage N+1 y quiero consultar.')}`, target: '_blank', rel: 'noopener' }, ico('\uf425'), 'Escribir por WhatsApp') : null),
+    h('h2', {}, `En venta (${list.length})`),
+    list.length ? h('div', { class: 'grid' }, list.map((b) => (isAcc(b) ? accCard(b) : card(b)))) : h('div', { class: 'empty slim' }, h('h3', {}, 'Por ahora no tiene publicaciones activas'))));
+  window.scrollTo(0, 0);
+}
 async function viewContract(id) {
   setTitle('Contrato');
   if (!ACC.session) return loginForm(location.hash, 'Entrá con tu cuenta para ver el contrato.');
@@ -1745,7 +1904,7 @@ async function viewTeam() {
     sb.from('garage_bikes').select('id,brand,model,year,price_gs,price_usd,status,photos,featured,featured_until,promo_requested,promo_days,owner_type,updated_at,bike_id,item_type,listing_fee').order('updated_at', { ascending: false }),
     sb.rpc('garage_team_list'),
     sb.rpc('garage_stats'),
-    sb.from('garage_sellers').select('user_id,full_name,doc_number,status,updated_at,pro_until,pro_requested').order('updated_at', { ascending: false }),
+    sb.from('garage_sellers').select('user_id,full_name,doc_number,status,updated_at,pro_until,pro_requested,business_name,business_city,pro_contract,pro_contract_at').order('updated_at', { ascending: false }),
   ]);
   const idPend = (sellers || []).filter((x) => x.status === 'enviada');
   const all = bikes || [];
@@ -1798,23 +1957,32 @@ async function viewTeam() {
 /** Cuentas profesionales: pedidos para activar y cuentas activas */
 function proBox(proReq, pros) {
   const activate = async (x, m) => {
+    if (!x.pro_contract && !confirm('Este vendedor todavía no subió el contrato firmado. ¿Activar igual?')) return;
     if (!confirm(`¿Confirmaste el pago? Se activa la cuenta profesional de ${x.full_name || 'este vendedor'} por ${m} ${m === 1 ? 'mes' : 'meses'}.`)) return;
     const { data, error } = await sb.rpc('garage_activate_pro', { p_user: x.user_id, p_months: m });
     toast(error ? 'No se pudo activar' : `Cuenta profesional activa hasta el ${fecha(data)}`);
     viewTeam();
   };
   return h('div', { class: 'box', id: 'p-pro' }, h('h2', {}, 'Cuentas profesionales'),
-    h('p', { class: 'muted', style: 'margin-top:0' }, 'Publicaciones sin límite. Activalas cuando confirmes la transferencia; las publicaciones de ese vendedor que esperaban pago pasan a la cuenta profesional.'),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Para concesionarias y tiendas: publicaciones sin límite y página propia. Requieren contrato firmado con N+1. Activalas cuando confirmes la transferencia; las publicaciones que esperaban pago pasan a la cuenta profesional.'),
     proReq.length ? h('div', { class: 'list' }, proReq.map((x) => h('div', { class: 'item wrapit' },
-      h('div', { class: 'grow' }, h('b', {}, x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, `Pidió ${x.pro_requested} ${x.pro_requested === 1 ? 'mes' : 'meses'}${x.pro_until && x.pro_until >= hoy() ? ' · ya es profesional hasta el ' + fecha(x.pro_until) : ''}`)),
+      h('div', { class: 'grow' }, h('b', {}, x.business_name || x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, [x.business_name ? x.full_name : null, x.business_city, `pidió ${x.pro_requested} ${x.pro_requested === 1 ? 'mes' : 'meses'}`, x.pro_contract ? 'contrato subido' : 'sin contrato', x.pro_until && x.pro_until >= hoy() ? 'profesional hasta el ' + fecha(x.pro_until) : null].filter(Boolean).join(' · '))),
+      x.pro_contract ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openPrivate('garage-id', x.pro_contract) }, 'Ver contrato') : null,
       h('button', { class: 'btn small', type: 'button', onclick: () => activate(x, x.pro_requested) }, 'Pago recibido: activar'),
       h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
         const { error } = await sb.from('garage_sellers').update({ pro_requested: null }).eq('user_id', x.user_id);
         toast(error ? 'No se pudo' : 'Pedido descartado'); viewTeam();
       } }, 'Descartar')))) : h('p', { class: 'muted' }, 'No hay pedidos nuevos.'),
     pros.length ? [h('h3', { class: 'sub' }, `Activas (${pros.length})`), h('div', { class: 'list' }, pros.map((x) => h('div', { class: 'item wrapit' },
-      h('div', { class: 'grow' }, h('b', {}, x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, `Hasta el ${fecha(x.pro_until)}`)),
+      h('div', { class: 'grow' }, h('b', {}, x.business_name || x.full_name || 'Sin nombre'), h('span', { class: 'muted' }, `Hasta el ${fecha(x.pro_until)}`)),
+      h('a', { class: 'btn small ghost', href: `#/concesionaria/${x.user_id}` }, 'Ver página'),
+      x.pro_contract ? h('button', { class: 'btn small ghost', type: 'button', onclick: () => openPrivate('garage-id', x.pro_contract) }, 'Ver contrato') : null,
       h('button', { class: 'btn small ghost', type: 'button', onclick: () => activate(x, 1) }, '+1 mes'))))] : null);
+}
+async function openPrivate(bucket, path) {
+  const { data, error } = await sb.storage.from(bucket).createSignedUrl(path, 120);
+  if (error) return toast('No se pudo abrir');
+  window.open(data.signedUrl, '_blank', 'noopener');
 }
 function statsBox(all, stats) {
   const pub = all.filter((b) => PUBLIC.includes(b.status) && b.status !== 'vendida');
@@ -1853,8 +2021,8 @@ async function textsBox() {
     ['empresa_ruc', 'RUC', 'text', 'Ej.: 80012345-6'],
     ['empresa_domicilio', 'Domicilio', 'text', 'Ej.: Av. España 1234, Asunción'],
     ['empresa_correo', 'Correo de contacto', 'text', 'Ej.: contacto@nmasuno.com.py'],
-    ['h', 'Venta de motos de particulares'],
-    ['comision_pct', 'Comisión de N+1 (%) · vacío = a definir', 'num', '5'],
+    ['h', 'Motos del garage N+1 (con contrato)'],
+    ['comision_pct', 'Comisión de N+1 en motos del garage con contrato (%) · vacío = a definir', 'num', '5'],
     ['cotizacion_usd', 'Cotización del dólar para los filtros de precio (Gs. por USD)', 'num', '6800'],
     ['h', 'Planes para vender (Gs.) · vacío = "A definir"'],
     ['publicaciones_gratis', 'Publicaciones gratis por vendedor', 'num', '1'],
@@ -1872,7 +2040,8 @@ async function textsBox() {
     ['precio_fijado_30', '"Fijada arriba" por 30 días', 'num', '160000'],
     ['h', 'Datos de pago y contrato'],
     ['datos_transferencia', 'Datos para transferir (banco, cuenta, titular, alias)', 'area'],
-    ['contrato_clausulas', 'Cláusulas del contrato (una por línea · vacío = modelo base)', 'big'],
+    ['contrato_clausulas', 'Cláusulas del contrato de las motos del garage N+1 (una por línea · vacío = modelo base)', 'big'],
+    ['contrato_pro_clausulas', 'Cláusulas del contrato de cuenta profesional para concesionarias (una por línea · vacío = modelo base)', 'big'],
     ['contrato_aprobado', 'Contrato revisado por un abogado', 'yesno'],
   ];
   const inputs = {};
@@ -2203,7 +2372,9 @@ async function route() {
     else if (p[0] === 'mis-motos' && p[1]) await viewEditor(p[1], 'seller');
     else if (p[0] === 'mis-motos') await viewMyBikes();
     else if (p[0] === 'vender') await viewSell();
+    else if (p[0] === 'contrato-pro') await viewProContract();
     else if (p[0] === 'contrato' && p[1]) await viewContract(p[1]);
+    else if (p[0] === 'concesionaria' && p[1]) await viewDealer(p[1]);
     else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/vendedor', '¿Ya usás la app N+1? Entrá con el mismo correo y contraseña. Después te pedimos tus datos de vendedor y la verificación de identidad. ¿No tenés cuenta? Tocá "Crear cuenta".');
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
