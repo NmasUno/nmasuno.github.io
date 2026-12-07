@@ -444,3 +444,38 @@ button.promo-opt:hover,button.promo-opt:focus-visible{border-color:var(--green);
 .hero-shade{position:absolute;inset:0;z-index:0;background:linear-gradient(180deg,rgba(0,0,0,.35) 0%,rgba(0,0,0,.25) 35%,rgba(0,0,0,.78) 78%,#0b0b0b 100%)}
 .hero.has-vid .wrap{width:100%}
 .hero.has-vid h1,.hero.has-vid p{text-shadow:0 2px 18px rgba(0,0,0,.6)}
+
+/* ---- accesorios, planes y simulador de promoción ---- */
+.acc-chips{margin:0 0 16px}
+.pro-tag{display:inline-flex;align-self:flex-start;align-items:center;gap:6px;margin:6px 0;padding:5px 12px;border-radius:999px;border:1px solid var(--green);color:var(--green);font-size:13px;font-weight:700}
+.plans{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin-top:6px}
+.plan-card{display:flex;flex-direction:column;gap:6px;background:#141414;border:1px solid var(--line);border-radius:18px;padding:18px}
+.plan-card.pro{border-color:var(--green);background:linear-gradient(160deg,#16210f 0%,#141414 60%)}
+.plan-card h3{margin:0;font-size:20px}
+.plan-tag{font-size:11px;font-weight:800;letter-spacing:.12em;color:var(--green)}
+.plan-price{margin:2px 0 6px;font-size:26px;font-weight:800}
+.plan-price small{font-size:14px;font-weight:600;color:#9a9a9a}
+.plan-card ul{margin:0;padding-left:18px;color:#cfcfcf;font-size:14px;display:flex;flex-direction:column;gap:4px}
+.plan-box{display:flex;flex-wrap:wrap;align-items:center;gap:14px}
+.plan-box.is-pro{border-color:var(--green)}
+.plan-box select{min-height:42px}
+.note.warn,.feeline.warn{border-color:#ffd21f}
+.feeline{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;margin:0 0 12px;border:1px solid var(--line);border-radius:12px;background:#141414}
+.sim{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:22px;align-items:start;margin:8px 0 14px}
+@media (max-width:760px){.sim{grid-template-columns:1fr}}
+.sim-ctrl{display:flex;flex-direction:column;gap:10px}
+.sim-step{font-size:12px;font-weight:800;letter-spacing:.1em;color:var(--green);text-transform:uppercase;margin-top:6px}
+.sim-plans{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.sim-plan{display:flex;flex-direction:column;gap:4px;text-align:left;padding:14px;border-radius:14px;border:1px solid var(--line);background:#141414;color:var(--text);font:inherit;cursor:pointer}
+.sim-plan span{font-size:13px;color:#a8a8a8}
+.sim-plan[aria-pressed=true]{border-color:var(--green);background:#16210f;box-shadow:0 0 0 1px var(--green) inset}
+.sim input[type=range]{width:100%;accent-color:var(--green);min-height:32px}
+.sim-days{margin:0;color:#cfcfcf}
+.sim-out{display:flex;flex-direction:column;gap:8px}
+.sim-kpi{display:flex;justify-content:space-between;gap:12px;padding:10px 14px;border-radius:12px;background:#141414;border:1px solid var(--line)}
+.sim-kpi span{color:#a8a8a8}
+.sim-kpi.total{border-color:var(--green)}
+.sim-kpi.total b{color:var(--green);font-size:18px}
+.sim-preview{position:sticky;top:90px;display:flex;flex-direction:column;gap:8px}
+.sim-cap{font-size:12px;font-weight:700;color:#a8a8a8;text-transform:uppercase;letter-spacing:.08em}
+.sim-preview .card{pointer-events:none}
