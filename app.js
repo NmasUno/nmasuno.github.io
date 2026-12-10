@@ -145,6 +145,8 @@ const DEF = {
   contrato_clausulas: '',
   contrato_aprobado: 'no',
   cotizacion_usd: '',
+  app_play_url: '',
+  app_ios_url: '',
 };
 let SETTINGS = null;
 async function settings() {
@@ -555,6 +557,7 @@ async function viewHome(scrollTo) {
     settings(),
     latestPosts(3),
   ]);
+  const evs = await loadEvents();
   const all = bikes || [];
   const enVenta = all.filter((b) => b.status !== 'vendida' && !isAcc(b)).sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
   const vendidas = all.filter((b) => b.status === 'vendida' && !isAcc(b)).slice(0, 8);
@@ -611,6 +614,8 @@ async function viewHome(scrollTo) {
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'COMUNIDAD N+1'), h('h2', {}, 'Novedades')),
         h('a', { class: 'btn small ghost', href: '#/novedades' }, 'Ver todas')),
       h('div', { class: 'post-grid' }, posts.map(postCard)))) : h('span', { id: 'novedades' }),
+    eventsSection(evs),
+    appSection(S),
     vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'GRACIAS POR CONFIAR EN N+1'), h('h2', {}, 'Ya encontraron dueño'))),
       h('div', { class: 'sold-grid' }, vendidas.map(soldCard)))) : h('span', { id: 'vendidas' }),
@@ -629,6 +634,66 @@ async function viewHome(scrollTo) {
   );
   if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView();
   else window.scrollTo(0, 0);
+}
+// ---------- App N+1 y eventos del país ----------
+const EV_KINDS = { n1: 'Evento N+1', n1_domingo: 'Juntada N+1', encuentro: 'Encuentro', track_day: 'Track day', picada: 'Picadas', competencia: 'Competencia', rodada: 'Rodada / tour', solidario: 'Solidario', otro: 'Otro' };
+const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+async function loadEvents() {
+  const { data } = await sb.from('moto_events').select('*').in('status', ['publicado', 'proximamente']).order('starts_on', { ascending: true, nullsFirst: false }).order('created_at');
+  return data || [];
+}
+function evWhen(e) {
+  if (!e.starts_on) return e.when_text || 'Fecha a confirmar';
+  const a = new Date(e.starts_on + 'T12:00:00');
+  let t = `${a.getDate()} de ${MES[a.getMonth()]} ${a.getFullYear()}`;
+  if (e.ends_on && e.ends_on !== e.starts_on) { const b = new Date(e.ends_on + 'T12:00:00'); t = `${a.getDate()} al ${b.getDate()} de ${MES[b.getMonth()]} ${b.getFullYear()}`; }
+  return t + (e.start_time ? ` · ${e.start_time} h` : '');
+}
+function nextSundays(n) {
+  const d = new Date(); d.setHours(12, 0, 0, 0); d.setDate(d.getDate() + ((7 - d.getDay()) % 7));
+  return Array.from({ length: n }, (_, i) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + i * 7));
+}
+const mapsQ = (q) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
+function eventsSection(evs) {
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = evs.find((e) => e.kind === 'n1');
+  const dom = evs.find((e) => e.kind === 'n1_domingo');
+  const rest = evs.filter((e) => e.kind !== 'n1' && e.kind !== 'n1_domingo' && (!e.starts_on || (e.ends_on || e.starts_on) >= today)).slice(0, 9);
+  if (!soon && !dom && !rest.length) return h('span', { id: 'eventos' });
+  return h('section', { class: 'sec', id: 'eventos' }, h('div', { class: 'wrap' },
+    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'CALENDARIO MOTERO · PARAGUAY'), h('h2', {}, 'Eventos'))),
+    h('div', { class: 'ev-top' },
+      soon ? h('div', { class: 'ev-soon' },
+        h('span', { class: 'ev-k' }, soon.status === 'proximamente' ? 'PRÓXIMAMENTE' : evWhen(soon)),
+        h('h3', {}, soon.title),
+        soon.description ? h('p', {}, soon.description) : null,
+        h('span', { class: 'ev-tag' }, soon.price_note || 'Con entrada'),
+        soon.url ? h('a', { class: 'btn small', href: soon.url, target: '_blank', rel: 'noopener' }, 'Entradas e info') : null) : null,
+      dom ? h('div', { class: 'ev-dom' },
+        h('span', { class: 'ev-k' }, 'TODOS LOS DOMINGOS'),
+        h('h3', {}, dom.title),
+        h('p', { class: 'muted' }, `${dom.place || 'Petromax Nueva Asunción'} · ${dom.start_time ? dom.start_time + ' h' : 'horario a confirmar'}`),
+        h('div', { class: 'ev-sundays' }, nextSundays(4).map((d, i) => h('div', { class: i === 0 ? 'on' : '' }, h('small', {}, i === 0 ? 'ESTE DOM' : 'DOM'), h('b', {}, d.getDate()), h('small', {}, MES[d.getMonth()])))),
+        h('a', { class: 'btn small ghost', href: mapsQ(dom.place || 'Petromax Nueva Asunción'), target: '_blank', rel: 'noopener' }, 'Cómo llegar')) : null),
+    rest.length ? h('div', { class: 'ev-grid' }, rest.map((e) => h('div', { class: 'ev-card k-' + e.kind },
+      h('span', { class: 'ev-k' }, (EV_KINDS[e.kind] || 'Evento').toUpperCase()),
+      h('h3', {}, e.title),
+      h('p', { class: 'ev-when' }, evWhen(e)),
+      e.place || e.city ? h('p', { class: 'muted' }, [e.place, e.city].filter(Boolean).join(', ') + (e.organizer ? ' · ' + e.organizer : '')) : e.organizer ? h('p', { class: 'muted' }, e.organizer) : null,
+      e.url ? h('a', { href: e.url, target: '_blank', rel: 'noopener' }, 'Más info →') : null))) : null,
+    h('p', { class: 'muted', style: 'margin-top:14px' }, '¿Organizás un evento? Sugerilo desde la app N+1 (Comunidad › Eventos del país).')));
+}
+function appSection(S) {
+  const store = (url, label, sub) => url
+    ? h('a', { class: 'store', href: url, target: '_blank', rel: 'noopener' }, h('small', {}, sub), h('b', {}, label))
+    : h('span', { class: 'store soon', 'aria-disabled': 'true' }, h('small', {}, 'Muy pronto en'), h('b', {}, label));
+  return h('section', { class: 'sec', id: 'app' }, h('div', { class: 'wrap' }, h('div', { class: 'appbox' },
+    h('div', {},
+      h('span', { class: 'kicker' }, 'APP N+1'),
+      h('h2', {}, 'Descargá la app de la comunidad'),
+      h('p', {}, 'Registrá tus rodadas con velocidad, inclinación y recorrido, compartilas en tus historias, encontrá eventos, tu crew en el mapa, SOS y mucho más.'),
+      h('div', { class: 'stores' }, store(S.app_play_url, 'Google Play', 'Disponible en'), store(S.app_ios_url, 'App Store', 'Descargala en'))),
+    h('img', { src: 'logo.png', alt: '', class: 'applogo' }))));
 }
 function card(b) {
   return h('div', { class: 'cardwrap' + (b.featured !== 'ninguno' && b.status !== 'vendida' ? ' featured' : '') },
@@ -1962,7 +2027,7 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Moto de N+1'), h('a', { class: 'btn ghost', href: '#/equipo/moto/nueva-accesorio' }, '+ Accesorio de N+1'))),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-asoc', 'Asociados'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-asoc', 'Asociados'], ['p-eventos', 'Eventos'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
@@ -1976,6 +2041,7 @@ async function viewTeam() {
     await communityBox(),
     await postsBox(),
     await partnersBox(),
+    await eventsBox(),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).length})`),
       all.some((b) => b.owner_type !== 'particular' && !isAcc(b)) ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
@@ -2050,6 +2116,9 @@ async function textsBox() {
     ['cta_texto', 'Texto del contacto', 'area'],
     ['redes_texto', 'Texto de la sección de redes', 'text'],
     ['whatsapp', 'WhatsApp de contacto (con 595, sin el 0)', 'tel', '595981123456'],
+    ['h', 'App N+1 (vacío = se muestra "Muy pronto")'],
+    ['app_play_url', 'Link de Google Play', 'text', 'https://play.google.com/store/apps/details?id=py.com.nmasuno.app'],
+    ['app_ios_url', 'Link de App Store', 'text', 'https://apps.apple.com/…'],
     ['h', 'Datos legales de la empresa (se muestran en el pie de la web y en las políticas)'],
     ['empresa_nombre', 'Razón social', 'text', 'Ej.: N+1 S.A.'],
     ['empresa_ruc', 'RUC', 'text', 'Ej.: 80012345-6'],
@@ -2300,6 +2369,51 @@ async function communityBox() {
 
 /** Asociados de la app (talleres, lavaderos, etc.): se ven en la app, sección "Asociados" */
 const PARTNER_CATS = { taller: 'Taller', lavadero: 'Lavadero', repuestos: 'Repuestos', indumentaria: 'Indumentaria', gomeria: 'Gomería', concesionaria: 'Concesionaria', seguros: 'Seguros', otro: 'Otro' };
+async function eventsBox() {
+  const { data } = await sb.from('moto_events').select('*').order('status').order('starts_on', { nullsFirst: false }).order('created_at');
+  const list = data || [];
+  const pend = list.filter((x) => x.status === 'pendiente').length;
+  const STATUS = { publicado: 'Publicado', proximamente: 'Próximamente', pendiente: 'Pendiente (sugerido)', rechazado: 'Rechazado / oculto' };
+  const form = (x = {}) => {
+    const f = (name, label, attrs = {}) => h('label', {}, label, h('input', { name, value: x[name] ?? '', ...attrs }));
+    const kind = h('select', { name: 'kind' }, Object.entries(EV_KINDS).map(([k, v]) => h('option', { value: k, selected: (x.kind || 'encuentro') === k }, v)));
+    const status = h('select', { name: 'status' }, Object.entries(STATUS).map(([k, v]) => h('option', { value: k, selected: (x.status || 'publicado') === k }, v)));
+    const el = h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
+      e.preventDefault();
+      const fd = new FormData(el);
+      const v = (k) => String(fd.get(k) || '').trim() || null;
+      const row = { title: v('title'), kind: kind.value, status: status.value, starts_on: v('starts_on'), ends_on: v('ends_on'), start_time: v('start_time'), when_text: v('when_text'), place: v('place'), city: v('city'), organizer: v('organizer'), url: v('url'), price_note: v('price_note'), description: v('description'), recurring: kind.value === 'n1_domingo' ? 'domingos' : null };
+      if (!row.title) return toast('Poné el nombre del evento');
+      if (row.start_time && !/^[0-2]\d:[0-5]\d$/.test(row.start_time)) return toast('La hora va así: 08:30');
+      const btn = el.querySelector('button[type=submit]');
+      busy(btn, true);
+      const { error } = x.id ? await sb.from('moto_events').update(row).eq('id', x.id) : await sb.from('moto_events').insert(row);
+      if (error) { console.error(error); toast('No se pudo guardar el evento'); return busy(btn, false); }
+      toast(x.id ? 'Evento actualizado' : 'Evento agregado');
+      viewTeam();
+    } },
+      f('title', 'Nombre', { required: true }), h('label', {}, 'Tipo', kind),
+      h('label', {}, 'Estado', status), f('price_note', 'Precio / entrada', { placeholder: 'Ej.: Entrada Gs. 50.000' }),
+      f('starts_on', 'Fecha de inicio', { type: 'date' }), f('ends_on', 'Fecha de fin (si dura más de un día)', { type: 'date' }),
+      f('start_time', 'Hora', { placeholder: '08:30' }), f('when_text', 'Si no hay fecha: texto', { placeholder: 'Mayo 2027 · fecha a confirmar' }),
+      f('place', 'Lugar'), f('city', 'Ciudad'), f('organizer', 'Organiza'), f('url', 'Link (Instagram, web, entradas)'),
+      h('label', { class: 'full' }, 'Descripción', h('textarea', { name: 'description', rows: 3 }, x.description || '')),
+      h('div', { class: 'row full' }, h('button', { class: 'btn small', type: 'submit' }, x.id ? 'Guardar cambios' : 'Agregar evento')));
+    return el;
+  };
+  return h('div', { class: 'box', id: 'p-eventos' }, h('h2', {}, `Eventos del país (${list.length})${pend ? ` · ${pend} sugeridos por revisar` : ''}`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Se ven en la app (Comunidad › Eventos del país) y en la portada de la web. "Evento N+1" es la tarjeta de Próximamente; "Juntada N+1" son los domingos en Petromax (poné la hora acá).'),
+    list.length ? h('div', { class: 'list' }, list.map((x) => h('details', { class: 'item', style: 'display:block' },
+      h('summary', {}, h('b', {}, x.title), h('span', { class: 'muted' }, ` · ${EV_KINDS[x.kind] || ''} · ${evWhen(x)} · ${STATUS[x.status] || x.status}`)),
+      form(x),
+      h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+        if (!confirm(`¿Borrar "${x.title}"?`)) return;
+        const { error } = await sb.from('moto_events').delete().eq('id', x.id);
+        toast(error ? 'No se pudo borrar' : 'Evento borrado');
+        if (!error) viewTeam();
+      } }, 'Borrar')))) : h('p', { class: 'muted' }, 'Todavía no hay eventos.'),
+    h('details', {}, h('summary', {}, '+ Agregar evento'), form()));
+}
 async function partnersBox() {
   const { data } = await sb.from('partners').select('*').order('sort').order('name');
   const list = data || [];
