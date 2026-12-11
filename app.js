@@ -7,6 +7,9 @@
 const SUPABASE_URL = 'https://mbzmrmpkrodlpebngvte.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_QEJFfsL8ZgMCZ2q_x9Gb-g_ZrNOJZNQ'; // clave pública (la seguridad la dan las reglas de la base)
 const sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Enlace del correo "Cambiar contraseña" (sirve para la app y para la web)
+let RECOVERY = /type=recovery/.test(location.hash) || new URLSearchParams(location.search).has('clave');
+sb.auth.onAuthStateChange((event) => { if (event === 'PASSWORD_RECOVERY') { RECOVERY = true; setTimeout(() => route(), 0); } });
 
 const KINDS = { deportiva: 'Deportiva', naked: 'Naked', aventura: 'Aventura', custom: 'Custom', cross: 'Cross / Enduro', scooter: 'Scooter', otra: 'Otra' };
 const STATUS = {
@@ -306,7 +309,13 @@ function loginForm(next = location.hash || '#/', why = '', mode = 'login') {
       h('p', { class: 'muted full', style: 'margin:0' }, why || '¿Ya usás la app N+1? Entrá con el mismo correo y contraseña. ¿Todavía no tenés cuenta? Tocá "Crear cuenta".'),
       h('label', { class: 'full', for: 'l-email' }, 'Correo', email),
       h('label', { class: 'full', for: 'l-pass' }, 'Contraseña', pass),
-      err, h('div', { class: 'full' }, btn));
+      err, h('div', { class: 'full row' }, btn, h('button', { class: 'linkbtn', type: 'button', onclick: async () => {
+        const mail = email.value.trim();
+        if (!/^\S+@\S+\.\S+$/.test(mail)) return (err.textContent = 'Escribí tu correo arriba y tocá de nuevo "¿Olvidaste tu contraseña?".');
+        const { error } = await sb.auth.resetPasswordForEmail(mail, { redirectTo: `${location.origin}/?clave=1` });
+        err.textContent = '';
+        toast(error ? 'No se pudo enviar. Probá en unos minutos.' : `Te mandamos un enlace a ${mail} para crear una contraseña nueva.`);
+      } }, '¿Olvidaste tu contraseña?')));
     $main.replaceChildren(h('div', { class: 'wrap panel' }, form));
     return;
   }
@@ -2716,7 +2725,50 @@ async function viewPostEditor(id) {
 }
 
 // ---------- rutas ----------
+async function viewNewPassword() {
+  setTitle('Nueva contraseña');
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) {
+    RECOVERY = false;
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box', style: 'max-width:480px;margin:0 auto' },
+      h('h2', {}, 'El enlace venció'),
+      h('p', {}, 'El enlace para cambiar la contraseña ya se usó o venció. Pedí uno nuevo desde "¿Olvidaste tu contraseña?" en la app o acá en la web.'),
+      h('a', { class: 'btn', href: '#/entrar' }, 'Ir a entrar'))));
+    history.replaceState(null, '', location.pathname + '#/');
+    return;
+  }
+  const p1 = h('input', { type: 'password', required: true, minlength: 6, autocomplete: 'new-password', id: 'np1' });
+  const p2 = h('input', { type: 'password', required: true, minlength: 6, autocomplete: 'new-password', id: 'np2' });
+  const err = h('p', { class: 'err full', role: 'alert' });
+  const btn = h('button', { class: 'btn', type: 'submit' }, 'Guardar contraseña');
+  const form = h('form', { class: 'box form', style: 'max-width:480px;margin:0 auto;width:100%', onsubmit: async (e) => {
+    e.preventDefault();
+    err.textContent = '';
+    if (p1.value.length < 6) return (err.textContent = 'Tiene que tener al menos 6 caracteres.');
+    if (p1.value !== p2.value) return (err.textContent = 'Las dos contraseñas no coinciden.');
+    busy(btn, true);
+    const { error } = await sb.auth.updateUser({ password: p1.value });
+    busy(btn, false);
+    if (error) return (err.textContent = /different|same/i.test(error.message) ? 'Tiene que ser distinta a la anterior.' : 'No se pudo guardar. Pedí un enlace nuevo y probá otra vez.');
+    RECOVERY = false;
+    history.replaceState(null, '', location.pathname + '#/');
+    await loadAccount();
+    $main.replaceChildren(h('div', { class: 'wrap panel' }, h('div', { class: 'box', style: 'max-width:480px;margin:0 auto' },
+      h('h2', {}, '¡Listo! Contraseña cambiada'),
+      h('p', {}, 'Ya podés entrar en la app N+1 y en la web con tu contraseña nueva.'),
+      h('a', { class: 'btn', href: '#/' }, 'Ir al inicio'))));
+  } },
+    h('h2', { class: 'full' }, 'Elegí tu contraseña nueva'),
+    h('p', { class: 'muted full', style: 'margin:0' }, `Cuenta: ${session.user.email}`),
+    h('label', { class: 'full', for: 'np1' }, 'Contraseña nueva', p1),
+    h('label', { class: 'full', for: 'np2' }, 'Repetila', p2),
+    err, h('div', { class: 'full' }, btn));
+  $main.replaceChildren(h('div', { class: 'wrap panel' }, form));
+  window.scrollTo(0, 0);
+}
+
 async function route() {
+  if (RECOVERY) return viewNewPassword();
   const hash = location.hash || '#/';
   const [path, anchor] = hash.slice(1).split('#');
   const p = path.split('/').filter(Boolean);
