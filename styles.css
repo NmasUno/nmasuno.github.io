@@ -536,3 +536,25 @@ button.promo-opt:hover,button.promo-opt:focus-visible{border-color:var(--green);
 .store.soon small{color:var(--green);opacity:1;font-weight:800}
 @media (max-width:700px){.appbox{flex-direction:column;align-items:flex-start;padding:24px}.applogo{display:none}.appbox h2{font-size:28px}}
 @media (max-width:1240px){.nav{gap:4px 13px;font-size:14px}}
+/* Busco moto */
+.want-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+.want{background:var(--card);border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:8px;border-top:3px solid var(--green)}
+.want h3{font-size:20px}
+.want p{margin:0}
+.want-who{display:flex;align-items:center;gap:10px}
+.want-who img,.want-av{width:38px;height:38px;border-radius:50%;object-fit:cover;flex:none}
+.want-av{display:flex;align-items:center;justify-content:center;background:var(--green);color:#000;font-weight:900}
+.want-who div{display:flex;flex-direction:column;line-height:1.25}
+.want-budget{color:var(--green);font-size:20px;font-weight:900}
+.want .row{margin-top:auto;gap:8px}
+/* Negocios moteros */
+.bizbox{background:var(--card);border:1px solid var(--line);border-radius:28px;padding:28px;display:grid;grid-template-columns:1fr 1.1fr;gap:28px;align-items:start}
+.biz-info h2{font-size:32px;margin:6px 0 10px}
+.biz-info p{color:#cfcfcf;margin:0 0 16px}
+.biz-plans{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.plan{background:var(--bg);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:4px}
+.plan b{font-size:18px}
+.plan span{color:var(--muted);font-size:14px}
+.plan.pro{border-color:#facc15;background:linear-gradient(135deg,rgba(250,204,21,.12),transparent)}
+.plan.pro b{color:#facc15}
+@media (max-width:860px){.bizbox{grid-template-columns:1fr;padding:22px}.biz-info h2{font-size:26px}}

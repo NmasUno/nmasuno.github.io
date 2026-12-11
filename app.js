@@ -557,7 +557,7 @@ async function viewHome(scrollTo) {
     settings(),
     latestPosts(3),
   ]);
-  const evs = await loadEvents();
+  const [evs, wanted] = await Promise.all([loadEvents(), sb.rpc('list_bike_wanted').then((r) => r.data || [])]);
   const all = bikes || [];
   const enVenta = all.filter((b) => b.status !== 'vendida' && !isAcc(b)).sort((a, b) => ORDER[a.featured] - ORDER[b.featured]);
   const vendidas = all.filter((b) => b.status === 'vendida' && !isAcc(b)).slice(0, 8);
@@ -614,7 +614,9 @@ async function viewHome(scrollTo) {
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'COMUNIDAD N+1'), h('h2', {}, 'Novedades')),
         h('a', { class: 'btn small ghost', href: '#/novedades' }, 'Ver todas')),
       h('div', { class: 'post-grid' }, posts.map(postCard)))) : h('span', { id: 'novedades' }),
+    buscanSection(wanted, num),
     eventsSection(evs),
+    negocioSection(num),
     appSection(S),
     vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
       h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'GRACIAS POR CONFIAR EN N+1'), h('h2', {}, 'Ya encontraron dueño'))),
@@ -683,6 +685,112 @@ function eventsSection(evs) {
       e.url ? h('a', { href: e.url, target: '_blank', rel: 'noopener' }, 'Más info →') : null))) : null,
     h('p', { class: 'muted', style: 'margin-top:14px' }, '¿Organizás un evento? Sugerilo desde la app N+1 (Comunidad › Eventos del país).')));
 }
+// ---------- Busco moto ----------
+const budgetTxt = (w) => (w.budget_usd ? `hasta USD ${Number(w.budget_usd).toLocaleString('es-PY')}` : w.budget_gs ? `hasta Gs. ${Number(w.budget_gs).toLocaleString('es-PY')}` : '');
+const daysAgo = (iso) => { const d = Math.floor((Date.now() - new Date(iso).getTime()) / 86400000); return d <= 0 ? 'hoy' : d === 1 ? 'ayer' : `hace ${d} días`; };
+function wantedCard(w, num, mine) {
+  const ref = `${w.brand}${w.model ? ' ' + w.model : ''} ${budgetTxt(w)}`;
+  return h('div', { class: 'want' },
+    h('div', { class: 'want-who' }, w.avatar_url ? h('img', { src: w.avatar_url, alt: '' }) : h('span', { class: 'want-av' }, (w.name || 'M')[0]),
+      h('div', {}, h('b', {}, mine ? 'Tu pedido' : `${w.name} busca`), h('small', { class: 'muted' }, [w.city, daysAgo(w.created_at)].filter(Boolean).join(' · ')))),
+    h('h3', {}, `${w.brand} ${w.model || ''}`.trim(), w.year_min ? h('small', { class: 'muted' }, ` · ${w.year_min} o más nueva`) : null),
+    h('p', { class: 'want-budget' }, budgetTxt(w)),
+    w.note ? h('p', { class: 'muted' }, w.note) : null,
+    mine ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+      if (!confirm('¿Cerrar este pedido? Deja de verse.')) return;
+      const { error } = await sb.from('bike_wanted').update({ status: 'cerrada' }).eq('id', w.id);
+      toast(error ? 'No se pudo cerrar' : 'Pedido cerrado');
+      if (!error) route();
+    } }, 'Ya la conseguí / cerrar')
+      : h('div', { class: 'row' },
+        h('a', { class: 'btn small', href: '#/vender' }, 'Tengo esta moto: publicarla'),
+        num ? h('a', { class: 'btn small ghost', href: `https://wa.me/${num}?text=${encodeURIComponent(`Hola, tengo una moto para el pedido "${ref}" de ${w.name} en Busco moto del Garage N+1.`)}`, target: '_blank', rel: 'noopener' }, 'Avisar a N+1') : null));
+}
+function buscanSection(list, num) {
+  return h('section', { class: 'sec', id: 'buscan' }, h('div', { class: 'wrap' },
+    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'COMPRADORES DE LA COMUNIDAD'), h('h2', {}, 'Busco moto')),
+      h('a', { class: 'btn small', href: '#/busco' }, 'Publicar lo que busco')),
+    h('p', { class: 'muted', style: 'margin-top:-6px' }, 'Publicá qué moto querés y cuánto pagarías. Los que venden te encuentran, y apenas una moto así entra al garage te avisamos al celular.'),
+    list.length ? h('div', { class: 'want-grid' }, list.slice(0, 9).map((w) => wantedCard(w, num, false)))
+      : h('div', { class: 'empty slim' }, h('h3', {}, 'Todavía no hay pedidos'), '¿Buscás una moto? ', h('a', { href: '#/busco' }, 'Publicá lo que buscás'), '.')));
+}
+async function viewWanted() {
+  setTitle('Busco moto');
+  if (!ACC.session) return loginForm('#/busco', 'Entrá con tu cuenta de la app N+1 (o creá una) para publicar qué moto buscás. Te avisamos cuando aparezca.');
+  const [{ data: all }, num] = await Promise.all([sb.rpc('list_bike_wanted'), whatsapp()]);
+  const mine = (all || []).filter((w) => w.is_mine);
+  const cur = h('select', { name: 'cur' }, h('option', { value: 'usd' }, 'Dólares (USD)'), h('option', { value: 'gs' }, 'Guaraníes (Gs.)'));
+  const f = (name, label, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    const fd = new FormData(form);
+    const v = (k) => String(fd.get(k) || '').trim();
+    const amount = Number(v('amount').replace(/\D/g, ''));
+    const year = v('year') ? Number(v('year')) : null;
+    if (v('brand').length < 2) return toast('Escribí la marca');
+    if (!amount) return toast('Escribí cuánto pagarías');
+    if (year && (year < 1950 || year > 2100)) return toast('Revisá el año');
+    const btn = form.querySelector('button[type=submit]');
+    busy(btn, true);
+    const { error } = await sb.from('bike_wanted').insert({ brand: v('brand'), model: v('model') || null, year_min: year, budget_usd: cur.value === 'usd' ? amount : null, budget_gs: cur.value === 'gs' ? amount : null, city: v('city') || null, note: v('note') || null });
+    busy(btn, false);
+    if (error) return toast(String(error.message).includes('row-level') ? 'Podés tener hasta 5 pedidos activos' : 'No se pudo publicar');
+    toast('¡Publicado! Te avisamos cuando aparezca');
+    location.hash = '#/#buscan';
+  } },
+    f('brand', 'Marca', { required: true, placeholder: 'Kawasaki', maxlength: 40 }), f('model', 'Modelo (opcional)', { placeholder: 'Ninja 650', maxlength: 60 }),
+    f('year', 'Año mínimo (opcional)', { inputmode: 'numeric', placeholder: '2018', maxlength: 4 }), h('label', {}, 'Moneda', cur),
+    f('amount', '¿Cuánto pagarías como máximo?', { required: true, inputmode: 'numeric', placeholder: '8000' }), f('city', 'Ciudad (opcional)', { maxlength: 60 }),
+    h('label', { class: 'full' }, 'Algo más (opcional)', h('textarea', { name: 'note', rows: 3, maxlength: 500, placeholder: 'Ej.: pocos km, papeles al día, acepto permuta' })),
+    h('p', { class: 'muted full', style: 'margin:0' }, 'Tu pedido se ve con tu primer nombre durante 60 días. Los vendedores te escriben por mensaje en la app N+1.'),
+    h('div', { class: 'row full' }, h('button', { class: 'btn', type: 'submit' }, 'Publicar')));
+  $main.replaceChildren(h('div', { class: 'wrap panel' },
+    h('a', { class: 'back', href: '#/#buscan' }, '← Volver'),
+    h('h1', {}, '¿Qué moto buscás?'),
+    h('div', { class: 'box' }, form),
+    mine.length ? h('div', { class: 'box' }, h('h2', {}, 'Tus pedidos'), h('div', { class: 'want-grid' }, mine.map((w) => wantedCard(w, num, true)))) : null));
+  window.scrollTo(0, 0);
+}
+
+// ---------- Negocios moteros en el mapa ----------
+function negocioSection(num) {
+  const cat = h('select', { name: 'category' }, Object.entries(PARTNER_CATS).map(([k, v]) => h('option', { value: k }, v)));
+  const global = h('input', { type: 'checkbox', name: 'global' });
+  const trap = h('input', { name: 'web', tabindex: '-1', autocomplete: 'off', style: 'position:absolute;left:-9999px', 'aria-hidden': 'true' });
+  const f = (name, label, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    if (trap.value) return;
+    const fd = new FormData(form);
+    const v = (k) => String(fd.get(k) || '').trim() || null;
+    if (!v('business') || !v('whatsapp')) return toast('Poné el nombre del negocio y un WhatsApp');
+    const btn = form.querySelector('button[type=submit]');
+    busy(btn, true);
+    const { error } = await sb.from('partner_requests').insert({ business: v('business'), category: cat.value, contact: v('contact'), whatsapp: v('whatsapp'), city: v('city'), address: v('address'), instagram: v('instagram'), wants_global: global.checked, note: v('note') });
+    busy(btn, false);
+    if (error) { console.error(error); return toast('No se pudo enviar. Escribinos por WhatsApp'); }
+    form.replaceChildren(h('div', { class: 'empty slim full' }, h('h3', {}, '¡Listo! Recibimos tus datos'), 'Te escribimos por WhatsApp para cargar tu negocio en el mapa.'));
+  } },
+    trap,
+    f('business', 'Nombre del negocio', { required: true, maxlength: 100 }), h('label', {}, 'Rubro', cat),
+    f('contact', 'Tu nombre', { maxlength: 80 }), f('whatsapp', 'WhatsApp', { required: true, inputmode: 'tel', placeholder: '0981 123 456', maxlength: 30 }),
+    f('city', 'Ciudad', { maxlength: 60 }), f('address', 'Dirección', { maxlength: 160 }),
+    f('instagram', 'Instagram (opcional)', { placeholder: '@tunegocio', maxlength: 60 }),
+    h('label', { class: 'check full' }, global, ' Quiero aparecer en todo el país (plan pago, te pasamos el precio)'),
+    h('label', { class: 'full' }, 'Comentario (opcional)', h('textarea', { name: 'note', rows: 2, maxlength: 600, placeholder: 'Ej.: damos 10% a la comunidad N+1' })),
+    h('div', { class: 'row full' }, h('button', { class: 'btn', type: 'submit' }, 'Quiero estar en el mapa'),
+      num ? h('a', { class: 'btn ghost', href: `https://wa.me/${num}?text=${encodeURIComponent('Hola, tengo un negocio motero y quiero aparecer en el mapa de la app N+1.')}`, target: '_blank', rel: 'noopener' }, ico(''), 'Contactanos') : null));
+  return h('section', { class: 'sec', id: 'negocios' }, h('div', { class: 'wrap' }, h('div', { class: 'bizbox' },
+    h('div', { class: 'biz-info' },
+      h('span', { class: 'kicker' }, 'NEGOCIOS MOTEROS'),
+      h('h2', {}, '¿Tenés un negocio motero? Ponelo en el mapa'),
+      h('p', {}, 'Talleres, lavaderos, repuestos, gomerías, indumentaria y más. Te mostramos en el mapa de la app N+1, con tu WhatsApp, cómo llegar y tu beneficio para la comunidad.'),
+      h('div', { class: 'biz-plans' },
+        h('div', { class: 'plan' }, h('b', {}, 'Gratis'), h('span', {}, 'Te ven los moteros que están a menos de 10 km de tu local.')),
+        h('div', { class: 'plan pro' }, h('b', {}, 'Todo el país'), h('span', {}, 'Aparecés destacado para todos, estén donde estén. Consultá el precio.')))),
+    form)));
+}
+
 function appSection(S) {
   const store = (url, label, sub) => url
     ? h('a', { class: 'store', href: url, target: '_blank', rel: 'noopener' }, h('small', {}, sub), h('b', {}, label))
@@ -2027,7 +2135,7 @@ async function viewTeam() {
     h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
       h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Moto de N+1'), h('a', { class: 'btn ghost', href: '#/equipo/moto/nueva-accesorio' }, '+ Accesorio de N+1'))),
     h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-asoc', 'Asociados'], ['p-eventos', 'Eventos'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
+      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-asoc', 'Asociados'], ['p-negreq', 'Negocios que piden sumarse'], ['p-buscan', 'Busco moto'], ['p-eventos', 'Eventos'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
         .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
@@ -2041,6 +2149,8 @@ async function viewTeam() {
     await communityBox(),
     await postsBox(),
     await partnersBox(),
+    await partnerRequestsBox(),
+    await wantedBox(),
     await eventsBox(),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).length})`),
@@ -2369,6 +2479,46 @@ async function communityBox() {
 
 /** Asociados de la app (talleres, lavaderos, etc.): se ven en la app, sección "Asociados" */
 const PARTNER_CATS = { taller: 'Taller', lavadero: 'Lavadero', repuestos: 'Repuestos', indumentaria: 'Indumentaria', gomeria: 'Gomería', concesionaria: 'Concesionaria', seguros: 'Seguros', otro: 'Otro' };
+async function partnerRequestsBox() {
+  const { data } = await sb.from('partner_requests').select('*').order('created_at', { ascending: false }).limit(200);
+  const list = data || [];
+  const ST = { nuevo: 'Nuevo', contactado: 'Contactado', cargado: 'Cargado en el mapa', descartado: 'Descartado' };
+  const nuevos = list.filter((x) => x.status === 'nuevo').length;
+  return h('div', { class: 'box', id: 'p-negreq' }, h('h2', {}, `Negocios que piden sumarse${nuevos ? ` (${nuevos} nuevos)` : ''}`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Llegan desde la portada de la web. Escribiles, y cargalos en "Asociados" con su ubicación (gratis a 10 km o pago en todo el país).'),
+    list.length ? h('div', { class: 'list' }, list.map((x) => {
+      const sel = h('select', { 'aria-label': 'Estado', onchange: async () => {
+        const { error } = await sb.from('partner_requests').update({ status: sel.value }).eq('id', x.id);
+        toast(error ? 'No se pudo guardar' : 'Estado guardado');
+      } }, Object.entries(ST).map(([k, v]) => h('option', { value: k, selected: x.status === k }, v)));
+      const wa = String(x.whatsapp || '').replace(/\D/g, '').replace(/^0/, '595');
+      return h('div', { class: 'item', style: 'display:block' },
+        h('b', {}, x.business), h('span', { class: 'muted' }, ` · ${PARTNER_CATS[x.category] || x.category}${x.city ? ' · ' + x.city : ''}${x.wants_global ? ' · quiere TODO EL PAÍS' : ''} · ${fecha(x.created_at.slice(0, 10))}`),
+        h('p', { style: 'margin:6px 0' }, [x.contact, x.address, x.instagram, x.note].filter(Boolean).join(' · ')),
+        h('div', { class: 'row' }, sel,
+          wa ? h('a', { class: 'btn small', href: `https://wa.me/${wa}?text=${encodeURIComponent(`Hola${x.contact ? ' ' + x.contact : ''}, te escribimos de N+1 por ${x.business} para sumarlo al mapa de la app.`)}`, target: '_blank', rel: 'noopener' }, 'WhatsApp') : null,
+          h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+            if (!confirm(`¿Borrar el pedido de "${x.business}"?`)) return;
+            const { error } = await sb.from('partner_requests').delete().eq('id', x.id);
+            toast(error ? 'No se pudo borrar' : 'Borrado');
+            if (!error) viewTeam();
+          } }, 'Borrar')));
+    })) : h('p', { class: 'muted' }, 'Todavía no llegaron pedidos.'));
+}
+async function wantedBox() {
+  const { data } = await sb.rpc('list_bike_wanted');
+  const list = data || [];
+  return h('div', { class: 'box', id: 'p-buscan' }, h('h2', {}, `Busco moto (${list.length} pedidos activos)`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Lo que la comunidad quiere comprar. Si una moto del garage encaja, avisan al equipo por notificación. Borrá los pedidos que no correspondan.'),
+    list.length ? h('div', { class: 'list' }, list.map((w) => h('div', { class: 'item' },
+      h('div', {}, h('b', {}, `${w.brand} ${w.model || ''}`), h('span', { class: 'muted' }, ` · ${budgetTxt(w)} · ${w.name}${w.city ? ' · ' + w.city : ''} · ${daysAgo(w.created_at)}`), w.note ? h('p', { class: 'muted', style: 'margin:4px 0 0' }, w.note) : null),
+      h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+        if (!confirm('¿Borrar este pedido?')) return;
+        const { error } = await sb.from('bike_wanted').delete().eq('id', w.id);
+        toast(error ? 'No se pudo borrar' : 'Pedido borrado');
+        if (!error) viewTeam();
+      } }, 'Borrar')))) : h('p', { class: 'muted' }, 'Todavía no hay pedidos.'));
+}
 async function eventsBox() {
   const { data } = await sb.from('moto_events').select('*').order('status').order('starts_on', { nullsFirst: false }).order('created_at');
   const list = data || [];
@@ -2422,12 +2572,13 @@ async function partnersBox() {
     const cat = h('select', { name: 'category' }, Object.entries(PARTNER_CATS).map(([k, v]) => h('option', { value: k, selected: (x.category || 'taller') === k }, v)));
     const logo = h('input', { type: 'file', accept: 'image/*', 'aria-label': 'Logo' });
     const active = h('input', { type: 'checkbox', checked: x.active !== false });
+    const reach = h('select', { name: 'reach' }, h('option', { value: 'cerca', selected: (x.reach || 'cerca') === 'cerca' }, 'Gratis: se ve a 10 km'), h('option', { value: 'global', selected: x.reach === 'global' }, 'Pago: todo el país'));
     const el = h('form', { class: 'form', style: 'margin-top:14px', onsubmit: async (e) => {
       e.preventDefault();
       const fd = new FormData(el);
       const v = (k) => String(fd.get(k) || '').trim() || null;
       const num = (k) => (v(k) ? Number(String(v(k)).replace(',', '.')) : null);
-      const row = { name: v('name'), category: cat.value, description: v('description'), benefit: v('benefit'), address: v('address'), city: v('city'), phone: v('phone'), whatsapp: v('whatsapp'), instagram: v('instagram'), lat: num('lat'), lng: num('lng'), sort: num('sort') ?? 100, active: active.checked };
+      const row = { name: v('name'), category: cat.value, description: v('description'), benefit: v('benefit'), address: v('address'), city: v('city'), phone: v('phone'), whatsapp: v('whatsapp'), instagram: v('instagram'), lat: num('lat'), lng: num('lng'), sort: num('sort') ?? 100, active: active.checked, reach: reach.value, global_until: v('global_until') };
       if (!row.name) return toast('Poné el nombre del asociado');
       if ((row.lat == null) !== (row.lng == null) || [row.lat, row.lng].some((n) => n != null && Number.isNaN(n))) return toast('Revisá la ubicación: latitud y longitud, las dos o ninguna');
       const btn = el.querySelector('button[type=submit]');
@@ -2456,14 +2607,15 @@ async function partnersBox() {
       f('phone', 'Teléfono'), f('instagram', 'Instagram', { placeholder: '@usuario' }),
       f('lat', 'Latitud', { inputmode: 'decimal', placeholder: '-25.2820' }), f('lng', 'Longitud', { inputmode: 'decimal', placeholder: '-57.6350' }),
       h('label', {}, 'Logo', logo), f('sort', 'Orden (menor sale primero)', { inputmode: 'numeric' }),
+      h('label', {}, 'Alcance', reach), f('global_until', 'Plan pago hasta (vacío = sin vencimiento)', { type: 'date' }),
       h('label', { class: 'check full' }, active, ' Visible en la app'),
       h('div', { class: 'row full' }, h('button', { class: 'btn small', type: 'submit' }, x.id ? 'Guardar cambios' : 'Agregar asociado')));
     return el;
   };
   return h('div', { class: 'box', id: 'p-asoc' }, h('h2', {}, `Asociados (${list.length})`),
-    h('p', { class: 'muted', style: 'margin-top:0' }, 'Talleres, lavaderos y comercios aliados. Aparecen en la app, en Comunidad > Asociados, con su beneficio y botones de WhatsApp, llamada y mapa.'),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Talleres, lavaderos y comercios aliados. Aparecen en la app (Asociados y Mapa motero) con su beneficio y botones de WhatsApp, llamada y mapa. Gratis: los ven quienes están a menos de 10 km (necesita latitud y longitud). Pago: los ve todo el país.'),
     list.length ? h('div', { class: 'list' }, list.map((x) => h('details', { class: 'item', style: 'display:block' },
-      h('summary', {}, h('b', {}, x.name), h('span', { class: 'muted' }, ` · ${PARTNER_CATS[x.category] || ''}${x.city ? ' · ' + x.city : ''}${x.active ? '' : ' · oculto'}`)),
+      h('summary', {}, h('b', {}, x.name), h('span', { class: 'muted' }, ` · ${PARTNER_CATS[x.category] || ''}${x.city ? ' · ' + x.city : ''}${x.reach === 'global' ? ' · todo el país' + (x.global_until ? ' hasta ' + fecha(x.global_until) : '') : ' · 10 km'}${x.lat == null ? ' · sin ubicación' : ''}${x.active ? '' : ' · oculto'}`)),
       form(x),
       ACC.role === 'admin' ? h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
         if (!confirm(`¿Borrar a "${x.name}" de los asociados?`)) return;
@@ -2588,6 +2740,7 @@ async function route() {
     else if (p[0] === 'entrar-vender') ACC.session ? (location.hash = '#/mis-motos/nueva') : loginForm('#/vendedor', '¿Ya usás la app N+1? Entrá con el mismo correo y contraseña. Después te pedimos tus datos de vendedor y la verificación de identidad. ¿No tenés cuenta? Tocá "Crear cuenta".');
     else if (p[0] === 'entrar') ACC.session ? (location.hash = '#/') : loginForm('#/');
     else if (p[0] === 'favoritas') await viewFavs();
+    else if (p[0] === 'busco') await viewWanted();
     else if (p[0] === 'legal') await viewLegal(p[1] || 'terminos');
     else if (p[0] === 'eliminar-cuenta') await viewDeleteAccount();
     else await viewHome(anchor);
