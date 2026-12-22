@@ -557,4 +557,14 @@ button.promo-opt:hover,button.promo-opt:focus-visible{border-color:var(--green);
 .plan span{color:var(--muted);font-size:14px}
 .plan.pro{border-color:#facc15;background:linear-gradient(135deg,rgba(250,204,21,.12),transparent)}
 .plan.pro b{color:#facc15}
+.biz-info .plan-q{margin:0 0 8px;color:#e8e8e8;font-weight:700}
+label.plan{cursor:pointer;position:relative;transition:border-color .15s,box-shadow .15s}
+label.plan input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+label.plan:has(input:focus-visible){outline:2px solid var(--green);outline-offset:2px}
+.plan b{display:flex;align-items:center;gap:8px}
+.plan-dot{flex:none;width:16px;height:16px;border-radius:50%;border:2px solid #5a5a5a;display:inline-block}
+.plan.on{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}
+.plan.on .plan-dot{border-color:var(--green);background:radial-gradient(circle,var(--green) 0 4px,transparent 5px)}
+.plan.pro.on{border-color:#facc15;box-shadow:0 0 0 1px #facc15}
+.plan.pro.on .plan-dot{border-color:#facc15;background:radial-gradient(circle,#facc15 0 4px,transparent 5px)}
 @media (max-width:860px){.bizbox{grid-template-columns:1fr;padding:22px}.biz-info h2{font-size:26px}}

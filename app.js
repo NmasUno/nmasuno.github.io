@@ -764,7 +764,14 @@ async function viewWanted() {
 // ---------- Negocios moteros en el mapa ----------
 function negocioSection(num) {
   const cat = h('select', { name: 'category' }, Object.entries(PARTNER_CATS).map(([k, v]) => h('option', { value: k }, v)));
-  const global = h('input', { type: 'checkbox', name: 'global' });
+  // Plan elegido: las dos tarjetas son opciones (Gratis viene marcada)
+  let reach = 'cerca';
+  const planOpt = (val, title, text, pro) => h('label', { class: 'plan' + (pro ? ' pro' : '') + (val === reach ? ' on' : '') },
+    h('input', { type: 'radio', name: 'biz-plan', value: val, checked: val === reach, onchange: (e) => {
+      reach = e.target.value;
+      e.target.closest('.biz-plans').querySelectorAll('.plan').forEach((c) => c.classList.toggle('on', c.contains(e.target)));
+    } }),
+    h('b', {}, h('i', { class: 'plan-dot', 'aria-hidden': 'true' }), title), h('span', {}, text));
   const trap = h('input', { name: 'web', tabindex: '-1', autocomplete: 'off', style: 'position:absolute;left:-9999px', 'aria-hidden': 'true' });
   const f = (name, label, attrs = {}) => h('label', {}, label, h('input', { name, ...attrs }));
   const form = h('form', { class: 'form', onsubmit: async (e) => {
@@ -775,7 +782,7 @@ function negocioSection(num) {
     if (!v('business') || !v('whatsapp')) return toast('Poné el nombre del negocio y un WhatsApp');
     const btn = form.querySelector('button[type=submit]');
     busy(btn, true);
-    const { error } = await sb.from('partner_requests').insert({ business: v('business'), category: cat.value, contact: v('contact'), whatsapp: v('whatsapp'), city: v('city'), address: v('address'), instagram: v('instagram'), wants_global: global.checked, note: v('note') });
+    const { error } = await sb.from('partner_requests').insert({ business: v('business'), category: cat.value, contact: v('contact'), whatsapp: v('whatsapp'), city: v('city'), address: v('address'), instagram: v('instagram'), wants_global: reach === 'global', note: v('note') });
     busy(btn, false);
     if (error) { console.error(error); return toast('No se pudo enviar. Escribinos por WhatsApp'); }
     form.replaceChildren(h('div', { class: 'empty slim full' }, h('h3', {}, '¡Listo! Recibimos tus datos'), 'Te escribimos por WhatsApp para cargar tu negocio en el mapa.'));
@@ -785,7 +792,6 @@ function negocioSection(num) {
     f('contact', 'Tu nombre', { maxlength: 80 }), f('whatsapp', 'WhatsApp', { required: true, inputmode: 'tel', placeholder: '0981 123 456', maxlength: 30 }),
     f('city', 'Ciudad', { maxlength: 60 }), f('address', 'Dirección', { maxlength: 160 }),
     f('instagram', 'Instagram (opcional)', { placeholder: '@tunegocio', maxlength: 60 }),
-    h('label', { class: 'check full' }, global, ' Quiero aparecer en todo el país (plan pago, te pasamos el precio)'),
     h('label', { class: 'full' }, 'Comentario (opcional)', h('textarea', { name: 'note', rows: 2, maxlength: 600, placeholder: 'Ej.: damos 10% a la comunidad N+1' })),
     h('div', { class: 'row full' }, h('button', { class: 'btn', type: 'submit' }, 'Quiero estar en el mapa'),
       num ? h('a', { class: 'btn ghost', href: `https://wa.me/${num}?text=${encodeURIComponent('Hola, tengo un negocio motero y quiero aparecer en el mapa de la app N+1.')}`, target: '_blank', rel: 'noopener' }, ico(''), 'Contactanos') : null));
@@ -794,9 +800,10 @@ function negocioSection(num) {
       h('span', { class: 'kicker' }, 'NEGOCIOS MOTEROS'),
       h('h2', {}, '¿Tenés un negocio motero? Ponelo en el mapa'),
       h('p', {}, 'Talleres, lavaderos, repuestos, gomerías, indumentaria y más. Te mostramos en el mapa de la app N+1, con tu WhatsApp, cómo llegar y tu beneficio para la comunidad.'),
-      h('div', { class: 'biz-plans' },
-        h('div', { class: 'plan' }, h('b', {}, 'Gratis'), h('span', {}, 'Te ven los moteros que están a menos de 10 km de tu local.')),
-        h('div', { class: 'plan pro' }, h('b', {}, 'Todo el país'), h('span', {}, 'Aparecés destacado para todos, estén donde estén. Consultá el precio.')))),
+      h('p', { class: 'plan-q' }, 'Elegí tu plan:'),
+      h('div', { class: 'biz-plans', role: 'radiogroup', 'aria-label': 'Plan para aparecer en el mapa' },
+        planOpt('cerca', 'Gratis', 'Te ven los moteros que están a menos de 10 km de tu local.', false),
+        planOpt('global', 'Todo el país', 'Aparecés destacado para todos, estén donde estén. Te pasamos el precio.', true))),
     form)));
 }
 
