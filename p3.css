@@ -301,3 +301,23 @@ a.tile:hover>img,a.tile:hover>video{transform:scale(1.05)}
 .money-opts button[data-v=""][aria-pressed=true]{background:#2a2a2a;border-color:#555;color:var(--text)}
 .money small{color:var(--muted);font-size:13px}
 .adm-save{position:sticky;bottom:0;z-index:3;display:flex;flex-wrap:wrap;gap:12px;padding:14px 0;background:linear-gradient(180deg,rgba(11,11,11,0),var(--bg) 30%)}
+
+/* ---------- Avisame, tasación y ranking ---------- */
+.cv-row{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin-top:6px}
+.cv-row .cv-b,.cv-row .cv-soon{margin-top:0}
+.cv-b.alt{background:rgba(0,0,0,.35);border:1px solid rgba(255,255,255,.65);cursor:pointer}
+.tile.tap{cursor:pointer}
+.tile .tx .avis{margin-top:8px;color:var(--green);font-weight:500;font-size:14px}
+.tile.tap:hover .avis{text-decoration:underline}
+.sell3 .row{margin-top:20px}
+.sell3 .row .btn{margin-top:0}
+.sheet-box.wide{max-width:520px;max-height:92vh;overflow:auto;border-radius:0}
+.sheet-box.wide>b{font-family:var(--sc);font-weight:700;font-size:26px;letter-spacing:.5px}
+.sheet-box.wide .btn{border-radius:0}
+.rank3{display:grid;grid-template-columns:1fr 1.1fr;gap:48px;align-items:center}
+.rank-list{list-style:none;margin:0;padding:22px 24px;border:1px solid var(--line2);background:var(--card);display:flex;flex-direction:column;gap:14px}
+.rank-list li{display:flex;align-items:center;gap:14px}
+.rank-list i{flex:none;width:28px;font-style:normal;font-family:var(--sc);font-weight:700;font-size:28px;line-height:1;color:var(--green)}
+.rank-list li>span{height:14px;background:linear-gradient(90deg,#2e2e2e,#1c1c1c)}
+.rank-list b{margin-left:auto;flex:none;color:var(--muted);font-weight:500;font-size:14px}
+@media (max-width:1000px){.rank3{grid-template-columns:1fr;gap:28px}}

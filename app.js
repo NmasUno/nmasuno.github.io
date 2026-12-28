@@ -590,9 +590,9 @@ const ENTREVISTAS = [
 ];
 const CULTURA = [
   ['01', 'k1-ruta.jpg', 'Motociclista acelerando en una deportiva blanca', 'En ruta', 'Las rodadas de la comunidad, en video.', INSTAGRAM + '/reels/'],
-  ['02', 'k4-bonneville.jpg', 'Tanque con la bandera británica de una Triumph Bonneville en el taller', 'Restauraciones', 'La puesta a punto de una Triumph Bonneville.', '', 'Próximamente'],
+  ['02', 'k4-bonneville.jpg', 'Tanque con la bandera británica de una Triumph Bonneville en el taller', 'Restauraciones', 'La puesta a punto de una Triumph Bonneville.', '', 'Próximamente', 'restauraciones'],
   ['03', 'k5-dyno.jpg', 'BMW deportiva en un banco de pruebas', 'Banco de pruebas', 'Las motos, medidas en el banco.', igReel('DfILZ6YxZwB')],
-  ['04', 'k3-buzo.jpg', 'Buzo negro con el logo N+1 y el eslogan en la espalda', 'Indumentaria', 'El buzo N+1, con el eslogan en la espalda.', '', 'Próximamente'],
+  ['04', 'k3-buzo.jpg', 'Buzo negro con el logo N+1 y el eslogan en la espalda', 'Indumentaria', 'El buzo N+1, con el eslogan en la espalda.', '', 'Próximamente', 'indumentaria'],
 ];
 const wrap = (...kids) => h('div', { class: 'wrap' }, ...kids);
 const secHead = (kicker, title, ...extra) => h('div', { class: 'sec-head rv' }, h('div', {}, h('span', { class: 'kicker' }, kicker), h('h2', {}, title)), ...extra);
@@ -632,6 +632,60 @@ function reelBox(url, title) {
   document.addEventListener('keydown', esc);
   dlg.querySelector('.lb-close').focus();
 }
+/** Formulario corto en una ventana (lo usan "Avisame cuando salga" y "¿Cuánto vale mi moto?") */
+function formSheet(title, text, fields, send, doneMsg, sendLabel) {
+  const esc = (e) => e.key === 'Escape' && close();
+  const close = () => { dlg.remove(); document.removeEventListener('keydown', esc); };
+  const trap = h('input', { name: 'web', tabindex: '-1', autocomplete: 'off', style: 'position:absolute;left:-9999px', 'aria-hidden': 'true' });
+  const form = h('form', { class: 'form', onsubmit: async (e) => {
+    e.preventDefault();
+    if (trap.value) return close();
+    const fd = new FormData(form);
+    const btn = form.querySelector('button[type=submit]');
+    busy(btn, true);
+    const err = await send((k) => String(fd.get(k) || '').trim() || null);
+    busy(btn, false);
+    if (err) return toast(err);
+    box.replaceChildren(h('b', {}, '¡Listo!'), h('p', { class: 'muted', style: 'margin:0 0 6px' }, doneMsg), h('button', { class: 'btn small', type: 'button', onclick: () => close() }, 'Cerrar'));
+  } }, trap, fields,
+    h('p', { class: 'muted full', style: 'margin:0;font-size:13px' }, 'Usamos tus datos solo para responderte. ', h('a', { href: '#/legal/privacidad', onclick: () => close() }, 'Política de privacidad'), '.'),
+    h('div', { class: 'row full' }, h('button', { class: 'btn', type: 'submit' }, sendLabel || 'Enviar'), h('button', { class: 'btn ghost', type: 'button', onclick: () => close() }, 'Cancelar')));
+  const box = h('div', { class: 'sheet-box wide' }, h('b', {}, title), text ? h('p', { class: 'muted', style: 'margin:0 0 6px' }, text) : null, form);
+  const dlg = h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.target === dlg && close() }, box);
+  document.body.append(dlg);
+  document.addEventListener('keydown', esc);
+  form.querySelector('input:not([name=web])')?.focus();
+}
+const AVISOS = { app: 'la app N+1', indumentaria: 'la indumentaria N+1', restauraciones: 'la sección de restauraciones', ranking: 'el ranking de la comunidad' };
+const fld = (name, label, attrs = {}, full) => h('label', { class: full ? 'full' : null }, label, h('input', { name, ...attrs }));
+/** "Avisame cuando salga": deja el contacto para enterarse de un lanzamiento */
+function notifyMe(topic) {
+  formSheet('Avisame cuando salga', `Dejanos tu WhatsApp o tu correo y te avisamos apenas esté lista ${AVISOS[topic]}.`,
+    [fld('contact', 'WhatsApp o correo', { required: true, minlength: 6, maxlength: 120, placeholder: '0981 123 456', autocomplete: 'tel' }, true), fld('name', 'Tu nombre (opcional)', { maxlength: 80, autocomplete: 'name' }, true)],
+    async (v) => {
+      if (!v('contact') || v('contact').length < 6) return 'Poné un WhatsApp o un correo';
+      const { error } = await sb.from('web_waitlist').insert({ topic, name: v('name'), contact: v('contact') });
+      return error && error.code !== '23505' ? 'No se pudo anotar. Probá de nuevo en un rato' : null;   // 23505 = ya estaba anotado
+    }, 'Quedaste anotado. Te avisamos apenas salga.', 'Avisame');
+}
+/** "¿Cuánto vale mi moto?": el equipo responde por WhatsApp con un valor estimado */
+function tasar() {
+  const yr = new Date().getFullYear() + 1;
+  formSheet('¿Cuánto vale mi moto?', 'Contanos qué moto tenés y el equipo N+1 te responde por WhatsApp con un valor estimado. Es gratis y sin compromiso.',
+    [fld('brand', 'Marca', { required: true, minlength: 2, maxlength: 40, placeholder: 'Ej.: Honda' }), fld('model', 'Modelo', { required: true, maxlength: 60, placeholder: 'Ej.: CB 500 X' }),
+      fld('year', 'Año', { type: 'number', min: 1950, max: yr, inputmode: 'numeric', placeholder: 'Ej.: 2021' }), fld('km', 'Kilómetros', { inputmode: 'numeric', maxlength: 9, placeholder: 'Ej.: 22.000' }),
+      fld('city', 'Ciudad', { maxlength: 60 }), fld('name', 'Tu nombre', { maxlength: 80, autocomplete: 'name' }),
+      fld('whatsapp', 'WhatsApp', { required: true, minlength: 6, maxlength: 30, inputmode: 'tel', placeholder: '0981 123 456', autocomplete: 'tel' }, true),
+      h('label', { class: 'full' }, 'Estado y detalles (opcional)', h('textarea', { name: 'note', rows: 3, maxlength: 600, placeholder: 'Ej.: único dueño, services al día, escape cambiado, papeles en regla' }))],
+    async (v) => {
+      const year = v('year') ? Number(v('year')) : null, km = v('km') ? Number(v('km').replace(/\D/g, '')) : null;
+      if (!v('brand') || !v('model') || !v('whatsapp')) return 'Poné la marca, el modelo y un WhatsApp';
+      if (year && (year < 1950 || year > yr)) return 'Revisá el año de la moto';
+      if (km != null && (!Number.isFinite(km) || km > 999999)) return 'Revisá los kilómetros';
+      const { error } = await sb.from('garage_valuations').insert({ brand: v('brand'), model: v('model'), year, km, city: v('city'), note: v('note'), name: v('name'), whatsapp: v('whatsapp') });
+      return error ? 'No se pudo enviar. Escribinos por WhatsApp' : null;
+    }, 'Recibimos los datos de tu moto. Te escribimos por WhatsApp con el valor estimado.', 'Pedir el valor');
+}
 const reelClick = (code, title) => (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); reelBox(igReel(code), title); };
 
 /** Portada: videos y fotos que pasan solos; se arrastra con el mouse o el dedo, con puntos y flechas */
@@ -647,7 +701,9 @@ function cover(slides) {
       h('div', { class: 'cv-tx' },
         h('span', { class: 'cv-e' }, s.eyebrow),
         h(first ? 'h1' : 'p', { class: 'cv-t' }, typeof s.title === 'function' ? s.title() : s.title),
-        s.soon ? h('span', { class: 'cv-soon' }, s.btn) : h('a', { class: 'cv-b', href: s.href, tabindex: clone ? '-1' : null, draggable: 'false' }, s.btn)));
+        h('div', { class: 'cv-row' },
+          s.soon ? h('span', { class: 'cv-soon' }, s.btn) : h('a', { class: 'cv-b', href: s.href, tabindex: clone ? '-1' : null, draggable: 'false' }, s.btn),
+          s.more ? (clone ? h('span', { class: 'cv-b alt' }, s.more[0]) : h('button', { type: 'button', class: 'cv-b alt', onclick: s.more[1] }, s.more[0])) : null)));
   };
   const trk = h('div', { class: 'cv-trk' }, slides.map((s) => slide(s, false)), N > 1 ? slide(slides[0], true) : null);
   const cells = [...trk.children];
@@ -790,9 +846,9 @@ async function viewHome(scrollTo) {
   const slides = [
     { img: V + 'c1.jpg', vid: V + 'c1.mp4', pos: '62% center', eyebrow: 'Comunidad N+1 · Paraguay', title: () => [S.hero_titulo + ' ', h('em', {}, S.hero_verde)], btn: 'Ver motos en venta', href: '#/#motos' },
     feat ? { dyn: true, img: feat.photos[0], eyebrow: `En venta${priceTxt(feat) ? ' · ' + priceTxt(feat) : ''}`, title: `${feat.brand} ${feat.model}`, btn: 'Ver la moto', href: `#/moto/${feat.id}` } : null,
-    { img: V + 'c3.jpg', vid: V + 'c3.mp4', pos: '58% center', eyebrow: 'Vendé con N+1', title: '¿Tenés una moto para vender?', btn: 'Quiero vender mi moto', href: '#/vender' },
+    { img: V + 'c3.jpg', vid: V + 'c3.mp4', pos: '58% center', eyebrow: 'Vendé con N+1', title: '¿Tenés una moto para vender?', btn: 'Quiero vender mi moto', href: '#/vender', more: ['¿Cuánto vale mi moto?', () => tasar()] },
     { img: V + 'c4.jpg', vid: V + 'c4.mp4', pos: '62% center', eyebrow: 'Calendario motero · Paraguay', title: 'Rodá con la comunidad', btn: 'Ver rodadas y eventos', href: '#/#comunidad' },
-    { img: V + 'c5.jpg', vid: V + 'c5.mp4', pos: '66% center', eyebrow: 'App N+1', title: 'Registrá tus rodadas', btn: appOut ? 'Descargar la app' : 'Próximamente', href: '#/#app', soon: !appOut },
+    { img: V + 'c5.jpg', vid: V + 'c5.mp4', pos: '66% center', eyebrow: 'App N+1', title: 'Registrá tus rodadas', btn: appOut ? 'Descargar la app' : 'Próximamente', href: '#/#app', soon: !appOut, more: appOut ? null : ['Avisame cuando salga', () => notifyMe('app')] },
   ].filter(Boolean);
   // Comunidad: lo que viene del calendario de eventos
   const today = new Date().toISOString().slice(0, 10);
@@ -840,8 +896,9 @@ async function viewHome(scrollTo) {
           h('span', {}, 'Escribinos por Instagram y mirá ahí todas las entrevistas.'), h('em', {}, 'Ir al Instagram de N+1 →'))))),
     h('section', { class: 'sec', id: 'cultura' }, wrap(
       secHead('Cultura N+1', 'Más que un garage'),
-      h('div', { class: 'cult rv' }, CULTURA.map(([n, img, alt, name, text, url, soonTag]) => tile(url, 'media/p3/' + img, alt,
-        [soonTag ? h('span', { class: 'soon' }, soonTag) : null, h('div', { class: 'tx' }, h('span', { class: 'num' }, n), h('hr'), h('b', {}, name), h('span', {}, text))], url ? EXT : null))))),
+      h('div', { class: 'cult rv' }, CULTURA.map(([n, img, alt, name, text, url, soonTag, topic]) => tile(url, 'media/p3/' + img, alt,
+        [soonTag ? h('span', { class: 'soon' }, soonTag) : null, h('div', { class: 'tx' }, h('span', { class: 'num' }, n), h('hr'), h('b', {}, name), h('span', {}, text), topic ? h('span', { class: 'avis' }, 'Avisame cuando salga →') : null)],
+        url ? EXT : topic ? { class: 'tile tap', role: 'button', tabindex: '0', onclick: () => notifyMe(topic), onkeydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); notifyMe(topic); } } } : null))))),
     h('section', { class: 'hist3' }, h('img', { src: 'media/p3/bg-detalle.jpg', alt: '', loading: 'lazy' }), h('div', { class: 'sh', 'aria-hidden': 'true' }), wrap(
       h('div', { class: 'rv' }, h('span', { class: 'kicker' }, 'Motos con historia'), h('h2', {}, 'Sabés qué comprás'),
         h('p', { class: 'lead' }, 'Cada moto del garage se publica con su historia, para que la conozcas bien antes de consultar.')),
@@ -860,7 +917,8 @@ async function viewHome(scrollTo) {
       h('div', { class: 'rv' },
         h('span', { class: 'kicker' }, 'Vendé con N+1'), h('h2', {}, '¿Tenés una moto para vender?'),
         h('p', {}, 'Publicala en el garage N+1: verificamos la documentación, la mostramos a toda la comunidad y te ayudamos a cerrar la venta.'),
-        h('a', { class: 'btn', href: '#/vender' }, 'Quiero vender mi moto')),
+        h('p', { class: 'mini' }, '¿No sabés cuánto pedir? Te pasamos un valor estimado, gratis.'),
+        h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/vender' }, 'Quiero vender mi moto'), h('button', { class: 'btn ghost', type: 'button', onclick: () => tasar() }, '¿Cuánto vale mi moto?'))),
       vendidas.length
         ? h('div', { class: 'rv' }, h('span', { class: 'kicker' }, 'Ya encontraron dueño'), h('div', { class: 'sold3' }, vendidas.slice(0, 4).map(sold3)))
         : h('div', { class: 'tile rv', style: 'aspect-ratio:3/2' }, h('img', { src: 'media/p3/x-palmeras.jpg', alt: 'Motociclista en una deportiva frente a la estación', loading: 'lazy' }))))),
@@ -873,6 +931,12 @@ async function viewHome(scrollTo) {
         h('div', { class: 'redes3' }, REDES.map((r) => h('a', { href: r.url, ...EXT, 'aria-label': `${r.label} de N+1` }, ico(r.glyph), r.label)))),
       h('div', { class: 'tile rv' }, h('img', { src: 'media/p3/n1-moto.jpg', alt: 'Moto deportiva blanca, verde y negra con el logo N+1 Racing Team en el carenado', loading: 'lazy' }))))),
     appSection(S),
+    h('section', { class: 'sec', id: 'ranking' }, wrap(h('div', { class: 'rank3' },
+      h('div', { class: 'rv' },
+        h('span', { class: 'kicker' }, 'Próximamente · desde la app N+1'), h('h2', {}, 'Ranking de la comunidad'),
+        h('p', { class: 'lead' }, 'Quiénes hicieron más kilómetros en el mes y cuáles fueron las rodadas más largas, tomado directo de la app.'),
+        h('button', { class: 'btn', type: 'button', style: 'margin-top:22px', onclick: () => notifyMe('ranking') }, 'Avisame cuando salga')),
+      h('ol', { class: 'rank-list rv', 'aria-hidden': 'true' }, [1, 2, 3, 4, 5].map((n) => h('li', {}, h('i', {}, String(n)), h('span', { style: `width:${94 - n * 12}%` }), h('b', {}, '— km'))))))),
     h('section', { class: 'cta3', id: 'contacto' }, h('img', { src: 'media/p3/x-palmeras.jpg', alt: '', loading: 'lazy' }), h('div', { class: 'sh', 'aria-hidden': 'true' }), wrap(
       h('div', {}, h('h2', {}, S.cta_titulo), h('p', {}, S.cta_texto)),
       contactBtn(num, null, 'btn'))),
@@ -1051,7 +1115,8 @@ function appSection(S) {
       h('span', { class: 'kicker' }, 'APP N+1'),
       h('h2', {}, 'Descargá la app de la comunidad'),
       h('p', {}, 'Registrá tus rodadas con velocidad, inclinación y recorrido, compartilas en tus historias, encontrá eventos, tu crew en el mapa, SOS y mucho más.'),
-      h('div', { class: 'stores' }, store(S.app_play_url, 'Google Play', 'Disponible en'), store(S.app_ios_url, 'App Store', 'Descargala en'))),
+      h('div', { class: 'stores' }, store(S.app_play_url, 'Google Play', 'Disponible en'), store(S.app_ios_url, 'App Store', 'Descargala en')),
+      S.app_play_url || S.app_ios_url ? null : h('button', { class: 'btn small', type: 'button', style: 'margin-top:16px', onclick: () => notifyMe('app') }, 'Avisame cuando salga')),
     h('img', { src: 'logo.png', alt: '', class: 'applogo' }))));
 }
 function card(b) {
@@ -2400,6 +2465,8 @@ async function viewTeam() {
     await partnerRequestsBox(),
     await wantedBox(),
     await eventsBox(),
+    await valuationsBox(),
+    await waitlistBox(),
     statsBox(all, stats || []),
     h('div', { class: 'box', id: 'p-motos' }, h('h2', {}, `Motos de N+1 (${all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).length})`),
       all.some((b) => b.owner_type !== 'particular' && !isAcc(b)) ? h('div', { class: 'list' }, all.filter((b) => b.owner_type !== 'particular' && !isAcc(b)).map(row)) : h('p', { class: 'muted' }, 'Todavía no cargaron motos propias de N+1.')),
@@ -2413,12 +2480,15 @@ async function viewTeam() {
   const boxes = sections.filter((x) => x && x.nodeType);
   const take = (ids) => ids.map((id) => boxes.find((x) => x.id === id)).filter(Boolean);
   const negNew = Number(((boxes.find((x) => x.id === 'p-negreq')?.querySelector('h2')?.textContent || '').match(/\((\d+) nuev/) || [])[1] || 0);
+  const tasNew = Number(boxes.find((x) => x.id === 'p-tasar')?.dataset.n || 0);
+  const avisos = Number(boxes.find((x) => x.id === 'p-espera')?.dataset.n || 0);
   const enVenta = all.filter((b) => ['venta', 'reservada'].includes(b.status) && !isAcc(b)).length;
   const vendidas = all.filter((b) => b.status === 'vendida' && !isAcc(b)).length;
   const groups = [
     { key: 'inicio', title: 'Inicio', n: pend.length, help: 'Lo que está esperando que lo revises. Si acá no hay nada, está todo al día.', ids: ['p-pend'] },
     { key: 'garage', title: 'Garage', n: 0, help: 'Todas las motos y accesorios publicados. Cambiá el estado desde la lista o tocá «Editar» para modificar fotos, precio y datos.', ids: ['p-motos', 'p-vend', 'p-acc', 'p-stats'], find: true },
     { key: 'vendedores', title: 'Vendedores', n: idPend.length + proReq.length, help: 'Verificá la identidad de quienes quieren vender y activá las cuentas profesionales.', ids: ['p-ident', 'p-pro'], find: true },
+    { key: 'pedidos', title: 'Pedidos de la web', n: tasNew, help: 'Lo que la gente pide desde la web: el valor de su moto y que le avisen cuando salga algo nuevo.', ids: ['p-tasar', 'p-espera'], find: true },
     { key: 'comunidad', title: 'Comunidad', n: 0, help: 'Lo que pasa en la app: usuarios, contenido y los pedidos de «Busco moto».', ids: ['p-com', 'p-buscan'], find: true },
     { key: 'contenido', title: 'Novedades y eventos', n: 0, help: 'Las publicaciones de «Novedades» y el calendario de eventos que se ven en la web y en la app.', ids: ['p-posts', 'p-eventos'], find: true },
     { key: 'negocios', title: 'Negocios', n: negNew, help: 'Los negocios asociados que aparecen en el mapa de la app y los que piden sumarse.', ids: ['p-asoc', 'p-negreq'], find: true },
@@ -2446,6 +2516,7 @@ async function viewTeam() {
     if (g.key === 'inicio') pane.append(h('div', { class: 'adm-cards' },
       card(pend.length, 'Motos para revisar', 'inicio', true), card(idPend.length, 'Vendedores por verificar', 'vendedores', true),
       card(proReq.length, 'Pedidos de cuenta profesional', 'vendedores', true), card(negNew, 'Negocios nuevos que piden sumarse', 'negocios', true),
+      card(tasNew, 'Pedidos de «¿Cuánto vale mi moto?»', 'pedidos', true), card(avisos, 'Anotados en «Avisame cuando salga»', 'pedidos'),
       card(enVenta, 'Motos en venta', 'garage'), card(vendidas, 'Motos vendidas', 'garage')));
     if (g.find) pane.append(finder(pane));
     const fold = { 'p-legal': 'Términos, privacidad y las demás políticas de la web.', 'p-equipo': 'Quiénes pueden entrar a este panel y con qué permiso.' };
@@ -2612,6 +2683,67 @@ async function textsBox() {
       h('summary', {}, h('span', {}, g.t, h('small', {}, g.d))),
       h('div', { class: 'form adm-in' }, g.f.map(field)))),
     h('div', { class: 'adm-save' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar cambios'), h('a', { class: 'btn ghost', href: '#/' }, 'Ver la web')));
+}
+/** Panel: pedidos de "¿Cuánto vale mi moto?" */
+async function valuationsBox() {
+  const { data } = await sb.from('garage_valuations').select('*').order('created_at', { ascending: false }).limit(200);
+  const list = data || [];
+  const ST = { nuevo: 'Nuevo', respondido: 'Respondido', descartado: 'Descartado' };
+  const nuevos = list.filter((x) => x.status === 'nuevo').length;
+  const box = h('div', { class: 'box', id: 'p-tasar' }, h('h2', {}, `¿Cuánto vale mi moto?${nuevos ? ` (${nuevos} para responder)` : ''}`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Pedidos que llegan desde la web. Respondé por WhatsApp con un valor estimado y marcalo como respondido.'),
+    list.length ? h('div', { class: 'list' }, list.map((x) => {
+      const sel = h('select', { 'aria-label': 'Estado', onchange: async () => {
+        const { error } = await sb.from('garage_valuations').update({ status: sel.value }).eq('id', x.id);
+        toast(error ? 'No se pudo guardar' : 'Estado guardado');
+      } }, Object.entries(ST).map(([k, v]) => h('option', { value: k, selected: x.status === k }, v)));
+      const wa = waNum(x.whatsapp);
+      return h('div', { class: 'item', style: 'display:block' },
+        h('b', {}, `${x.brand} ${x.model}${x.year ? ' ' + x.year : ''}`), h('span', { class: 'muted' }, ` · ${x.km != null ? kmTxt(x.km) : 'km sin indicar'}${x.city ? ' · ' + x.city : ''} · ${fecha(x.created_at.slice(0, 10))}`),
+        h('p', { style: 'margin:6px 0' }, [x.name, x.whatsapp, x.note].filter(Boolean).join(' · ')),
+        h('div', { class: 'row' }, sel,
+          wa ? h('a', { class: 'btn small', href: `https://wa.me/${wa}?text=${encodeURIComponent(`Hola${x.name ? ' ' + x.name : ''}, te escribimos del Garage N+1 por el valor de tu ${x.brand} ${x.model}.`)}`, target: '_blank', rel: 'noopener' }, 'Responder por WhatsApp') : null,
+          h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+            if (!confirm(`¿Borrar el pedido de la ${x.brand} ${x.model}?`)) return;
+            const { error } = await sb.from('garage_valuations').delete().eq('id', x.id);
+            toast(error ? 'No se pudo borrar' : 'Borrado');
+            if (!error) viewTeam();
+          } }, 'Borrar')));
+    })) : h('p', { class: 'muted' }, 'Todavía no llegaron pedidos.'));
+  box.dataset.n = nuevos;
+  return box;
+}
+/** Panel: anotados en "Avisame cuando salga" */
+async function waitlistBox() {
+  const { data } = await sb.from('web_waitlist').select('*').order('created_at', { ascending: false }).limit(1000);
+  const list = data || [];
+  const T = { app: 'App N+1', indumentaria: 'Indumentaria', restauraciones: 'Restauraciones', ranking: 'Ranking de la comunidad' };
+  const row = (x) => h('div', { class: 'item wrapit' },
+    h('div', { class: 'grow' }, h('b', {}, x.contact), h('span', { class: 'muted' }, `${x.name ? x.name + ' · ' : ''}${fecha(x.created_at.slice(0, 10))}${x.status === 'avisado' ? ' · ya avisado' : ''}`)),
+    x.status === 'nuevo' ? h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+      const { error } = await sb.from('web_waitlist').update({ status: 'avisado' }).eq('id', x.id);
+      toast(error ? 'No se pudo guardar' : 'Marcado como avisado');
+      if (!error) viewTeam();
+    } }, 'Marcar avisado') : null,
+    h('button', { class: 'btn small danger', type: 'button', onclick: async () => {
+      if (!confirm(`¿Borrar a ${x.contact} de la lista?`)) return;
+      const { error } = await sb.from('web_waitlist').delete().eq('id', x.id);
+      toast(error ? 'No se pudo borrar' : 'Borrado');
+      if (!error) viewTeam();
+    } }, 'Borrar'));
+  const box = h('div', { class: 'box', id: 'p-espera' }, h('h2', {}, `Avisame cuando salga (${list.length})`),
+    h('p', { class: 'muted', style: 'margin-top:0' }, 'Gente que pidió que le avisen cuando se lance algo que hoy figura como «Próximamente». Copiá los contactos para escribirles el día del lanzamiento.'),
+    list.length ? Object.keys(T).filter((t) => list.some((x) => x.topic === t)).map((t) => {
+      const sub = list.filter((x) => x.topic === t);
+      return h('div', { style: 'margin-top:16px' },
+        h('div', { class: 'row', style: 'align-items:center;justify-content:space-between;margin-bottom:8px' }, h('b', {}, `${T[t]} · ${sub.length}`),
+          h('button', { class: 'btn small ghost', type: 'button', onclick: async () => {
+            try { await navigator.clipboard.writeText(sub.map((x) => x.contact).join('\n')); toast('Contactos copiados'); } catch (e) { toast('No se pudo copiar'); }
+          } }, 'Copiar contactos')),
+        h('div', { class: 'list' }, sub.map(row)));
+    }) : h('p', { class: 'muted' }, 'Todavía no se anotó nadie.'));
+  box.dataset.n = list.filter((x) => x.status === 'nuevo').length;
+  return box;
 }
 function teamBox(team) {
   const email = h('input', { type: 'email', id: 't-email', placeholder: 'correo@ejemplo.com' });
