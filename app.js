@@ -2448,7 +2448,12 @@ async function viewTeam() {
       card(proReq.length, 'Pedidos de cuenta profesional', 'vendedores', true), card(negNew, 'Negocios nuevos que piden sumarse', 'negocios', true),
       card(enVenta, 'Motos en venta', 'garage'), card(vendidas, 'Motos vendidas', 'garage')));
     if (g.find) pane.append(finder(pane));
-    pane.append(...take(g.ids));
+    const fold = { 'p-legal': 'Términos, privacidad y las demás políticas de la web.', 'p-equipo': 'Quiénes pueden entrar a este panel y con qué permiso.' };
+    pane.append(...take(g.ids).map((x) => {
+      if (g.key !== 'ajustes' || !fold[x.id]) return x;
+      const t = x.querySelector('h2'); if (t) t.hidden = true;
+      return h('details', { class: 'adm-sec' }, h('summary', {}, h('span', {}, t ? t.textContent : 'Sección', h('small', {}, fold[x.id]))), x);
+    }));
     if (g.key === 'inicio') pane.append(...rest);
     if (g.key === 'inicio' && !isAdmin) pane.append(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));
     panes[g.key] = pane;
@@ -2507,54 +2512,90 @@ function statsBox(all, stats) {
         h('td', {}, Number(s.whatsapp) ? `${Math.round(Number(s.views) / Number(s.whatsapp))} visitas` : '—')))))) : h('p', { class: 'muted' }, 'Cuando haya motos publicadas, acá vas a ver cuánta gente las mira y consulta.'),
     h('p', { class: 'muted small' }, 'Tip: si una moto tiene muchas visitas pero pocas consultas, puede que el precio esté alto o falten fotos. No se cuentan las visitas del equipo ni del propio vendedor.'));
 }
+const ADM_OPEN = new Set(['Precios y comisión']);   // grupos de Ajustes que quedan abiertos
+const dots = (v) => String(v).replace(/\D/g, '').replace(/^0+(?=\d)/, '').replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 async function textsBox() {
   SETTINGS = null;
   const S = await settings();
-  const fields = [
-    ['h', 'Portada y contacto'],
-    ['aviso', 'Aviso arriba de todo (vacío = no se muestra)', 'text', 'Ej.: Este sábado rodada abierta desde el garage'],
-    ['hero_titulo', 'Título principal', 'text'],
-    ['hero_verde', 'Título en verde', 'text'],
-    ['hero_texto', 'Texto de la portada', 'area'],
-    ['cta_titulo', 'Título del contacto', 'text'],
-    ['cta_texto', 'Texto del contacto', 'area'],
-    ['redes_texto', 'Texto de la sección de redes', 'text'],
-    ['whatsapp', 'WhatsApp de contacto (con 595, sin el 0)', 'tel', '595981123456'],
-    ['h', 'App N+1 (vacío = se muestra "Muy pronto")'],
-    ['app_play_url', 'Link de Google Play', 'text', 'https://play.google.com/store/apps/details?id=py.com.nmasuno.app'],
-    ['app_ios_url', 'Link de App Store', 'text', 'https://apps.apple.com/…'],
-    ['h', 'Datos legales de la empresa (se muestran en el pie de la web y en las políticas)'],
-    ['empresa_nombre', 'Razón social', 'text', 'Ej.: N+1 S.A.'],
-    ['empresa_ruc', 'RUC', 'text', 'Ej.: 80012345-6'],
-    ['empresa_domicilio', 'Domicilio', 'text', 'Ej.: Av. España 1234, Asunción'],
-    ['empresa_correo', 'Correo de contacto', 'text', 'Ej.: contacto@nmasuno.com.py'],
-    ['h', 'Comisión'],
-    ['comision_pct', 'Comisión de N+1 por venta (%) · para todos los vendedores · vacío = a definir', 'num', '5'],
-    ['cotizacion_usd', 'Cotización del dólar para los filtros de precio (Gs. por USD)', 'num', '6800'],
-    ['h', 'Planes para vender (Gs.) · vacío = "A definir"'],
-    ['publicaciones_gratis', 'Publicaciones gratis por vendedor', 'num', '1'],
-    ['precio_publicacion', 'Precio de cada publicación extra', 'num', '50000'],
-    ['precio_pro_mes', 'Cuenta profesional, por mes', 'num', '250000'],
-    ['h', 'Promoción por día (Gs.) · si lo cargás, el simulador calcula días × precio'],
-    ['precio_destacado_dia', '"Destacada", por día', 'num', '5000'],
-    ['precio_fijado_dia', '"Fijada arriba", por día', 'num', '9000'],
-    ['h', 'Paquetes de promoción (Gs.) · se usan si no hay precio por día'],
-    ['precio_destacado_7', '"Destacada" por 7 días', 'num', '30000'],
-    ['precio_destacado_15', '"Destacada" por 15 días', 'num', '50000'],
-    ['precio_destacado_30', '"Destacada" por 30 días', 'num', '80000'],
-    ['precio_fijado_7', '"Fijada arriba" por 7 días', 'num', '60000'],
-    ['precio_fijado_15', '"Fijada arriba" por 15 días', 'num', '100000'],
-    ['precio_fijado_30', '"Fijada arriba" por 30 días', 'num', '160000'],
-    ['h', 'Datos de pago y contrato'],
-    ['datos_transferencia', 'Datos para transferir (banco, cuenta, titular, alias)', 'area'],
-    ['contrato_clausulas', 'Cláusulas del contrato de las motos del garage N+1 (una por línea · vacío = modelo base)', 'big'],
-    ['contrato_pro_clausulas', 'Cláusulas del contrato de cuenta profesional para concesionarias (una por línea · vacío = modelo base)', 'big'],
-    ['contrato_aprobado', 'Contrato revisado por un abogado', 'yesno'],
+  // Tipos: text · area · big · tel · yesno · gs (guaraníes) · pct (porcentaje) · int (cantidad). En los precios, el 4.º dato son las opciones sugeridas.
+  const groups = [
+    { t: 'Precios y comisión', d: 'Lo que cobra N+1. Elegí una opción o escribí el monto a mano. Vacío = «A definir».', f: [
+      ['h', 'Comisión y dólar'],
+      ['comision_pct', 'Comisión de N+1 por venta', 'pct', [3, 5, 8, 10], 'Para todos los vendedores.'],
+      ['cotizacion_usd', 'Cotización del dólar', 'gs', [6500, 6800, 7000, 7300], 'Guaraníes por dólar. Se usa en los filtros de precio.'],
+      ['h', 'Planes para vender'],
+      ['publicaciones_gratis', 'Publicaciones gratis por vendedor', 'int', [1, 2, 3]],
+      ['precio_publicacion', 'Cada publicación extra', 'gs', [30000, 50000, 80000, 100000]],
+      ['precio_pro_mes', 'Cuenta profesional, por mes', 'gs', [150000, 250000, 350000, 500000]],
+      ['h', 'Promoción por día', 'Si cargás estos precios, el simulador calcula días × precio.'],
+      ['precio_destacado_dia', '«Destacada», por día', 'gs', [3000, 5000, 8000, 10000]],
+      ['precio_fijado_dia', '«Fijada arriba», por día', 'gs', [6000, 9000, 12000, 15000]],
+      ['h', 'Paquetes de promoción', 'Se usan solo si no hay precio por día.'],
+      ['precio_destacado_7', '«Destacada» por 7 días', 'gs', [20000, 30000, 40000]],
+      ['precio_destacado_15', '«Destacada» por 15 días', 'gs', [40000, 50000, 70000]],
+      ['precio_destacado_30', '«Destacada» por 30 días', 'gs', [60000, 80000, 120000]],
+      ['precio_fijado_7', '«Fijada arriba» por 7 días', 'gs', [40000, 60000, 80000]],
+      ['precio_fijado_15', '«Fijada arriba» por 15 días', 'gs', [80000, 100000, 140000]],
+      ['precio_fijado_30', '«Fijada arriba» por 30 días', 'gs', [120000, 160000, 220000]],
+    ] },
+    { t: 'Portada y contacto', d: 'Los textos del inicio y el WhatsApp al que escriben los interesados.', f: [
+      ['aviso', 'Aviso arriba de todo (vacío = no se muestra)', 'text', 'Ej.: Este sábado rodada abierta desde el garage'],
+      ['hero_titulo', 'Título principal', 'text'],
+      ['hero_verde', 'Título en verde', 'text'],
+      ['hero_texto', 'Texto debajo de «En el garage»', 'area'],
+      ['cta_titulo', 'Título del contacto', 'text'],
+      ['cta_texto', 'Texto del contacto', 'area'],
+      ['redes_texto', 'Texto de la sección de redes', 'text'],
+      ['whatsapp', 'WhatsApp de contacto (con 595, sin el 0)', 'tel', '595981123456'],
+    ] },
+    { t: 'App N+1', d: 'Los enlaces de descarga. Mientras estén vacíos, la web muestra «Próximamente».', f: [
+      ['app_play_url', 'Link de Google Play', 'text', 'https://play.google.com/store/apps/details?id=py.com.nmasuno.app'],
+      ['app_ios_url', 'Link de App Store', 'text', 'https://apps.apple.com/…'],
+    ] },
+    { t: 'Datos de la empresa', d: 'Se muestran en el pie de la web y en las políticas.', f: [
+      ['empresa_nombre', 'Razón social', 'text', 'Ej.: N+1 S.A.'],
+      ['empresa_ruc', 'RUC', 'text', 'Ej.: 80012345-6'],
+      ['empresa_domicilio', 'Domicilio', 'text', 'Ej.: Av. España 1234, Asunción'],
+      ['empresa_correo', 'Correo de contacto', 'text', 'Ej.: contacto@nmasuno.com.py'],
+    ] },
+    { t: 'Pago y contratos', d: 'Los datos para transferir y las cláusulas de los contratos.', f: [
+      ['datos_transferencia', 'Datos para transferir (banco, cuenta, titular, alias)', 'area'],
+      ['contrato_clausulas', 'Cláusulas del contrato de las motos del garage N+1 (una por línea · vacío = modelo base)', 'big'],
+      ['contrato_pro_clausulas', 'Cláusulas del contrato de cuenta profesional para concesionarias (una por línea · vacío = modelo base)', 'big'],
+      ['contrato_aprobado', 'Contrato revisado por un abogado', 'yesno'],
+    ] },
   ];
-  const inputs = {};
-  return h('form', { class: 'box form', id: 'p-textos', onsubmit: async (e) => {
+  const raws = {};   // cómo se guarda cada dato (los precios, solo con números)
+  const money = (k, label, type, opts, hint) => {
+    const show = (v) => (type === 'pct' ? String(v).replace('.', ',').replace(/[^\d,]/g, '') : type === 'gs' ? dots(v) : String(v).replace(/\D/g, ''));
+    const tag = (v) => (type === 'gs' ? `Gs. ${dots(v)}` : type === 'pct' ? `${v} %` : String(v));
+    const el = h('input', { id: 's-' + k, inputmode: type === 'pct' ? 'decimal' : 'numeric', maxlength: 14, placeholder: 'A definir', autocomplete: 'off' });
+    el.value = S[k] ? show(S[k]) : '';
+    raws[k] = () => (type === 'pct' ? el.value.replace(',', '.').replace(/[^\d.]/g, '') : el.value.replace(/\D/g, ''));
+    const chips = h('div', { class: 'money-opts', role: 'group', 'aria-label': `Opciones para ${label}` },
+      opts.map((o) => h('button', { type: 'button', 'data-v': String(o), onclick: () => { el.value = show(o); paint(); } }, tag(o))),
+      h('button', { type: 'button', 'data-v': '', onclick: () => { el.value = ''; paint(); } }, 'A definir'));
+    const paint = () => [...chips.children].forEach((c) => c.setAttribute('aria-pressed', String(c.dataset.v === raws[k]())));
+    el.addEventListener('input', () => { el.value = show(el.value); paint(); });
+    paint();
+    return h('div', { class: 'money' }, h('label', { for: 's-' + k }, label),
+      h('div', { class: 'money-in' }, type === 'gs' ? h('span', {}, 'Gs.') : null, el, type === 'pct' ? h('span', {}, '%') : null),
+      chips, hint ? h('small', {}, hint) : null);
+  };
+  const field = ([k, label, type, extra, hint]) => {
+    if (k === 'h') return [h('h3', { class: 'full sub' }, label), type ? h('p', { class: 'full adm-note' }, type) : null];
+    if (['gs', 'pct', 'int'].includes(type)) return money(k, label, type, extra, hint);
+    let el;
+    if (type === 'yesno') el = h('select', { id: 's-' + k }, h('option', { value: 'no' }, 'No: el contrato sale marcado "en revisión legal"'), h('option', { value: 'si' }, 'Sí: ya está aprobado'));
+    else if (type === 'area' || type === 'big') el = h('textarea', { id: 's-' + k, maxlength: type === 'big' ? 8000 : 600, style: type === 'big' ? 'min-height:260px' : null, placeholder: type === 'big' ? 'Dejalo vacío para usar el modelo base' : '' });
+    else el = h('input', { id: 's-' + k, maxlength: type === 'tel' ? 20 : 120, inputmode: type === 'tel' ? 'tel' : null, placeholder: extra || '' });
+    el.value = S[k] || '';
+    raws[k] = () => el.value.trim();
+    return h('label', { class: ['area', 'big'].includes(type) || k === 'aviso' ? 'full' : '', for: 's-' + k }, label, el);
+  };
+  return h('form', { class: 'adm-set', id: 'p-textos', onsubmit: async (e) => {
     e.preventDefault();
-    const rows = fields.filter(([k]) => k !== 'h').map(([k]) => ({ key: k, value: inputs[k].value.trim() }));
+    const rows = Object.keys(raws).map((k) => ({ key: k, value: raws[k]() }));
     const wa = rows.find((r) => r.key === 'whatsapp');
     wa.value = wa.value.replace(/\D/g, '');
     if (wa.value && (wa.value.length < 10 || !wa.value.startsWith('595'))) return toast('El WhatsApp va con el código de país: 595 y el número sin el 0');
@@ -2566,19 +2607,11 @@ async function textsBox() {
     toast('Guardado: ya se ve en la web');
     viewTeam();
   } },
-    h('h2', { class: 'full' }, 'Textos y venta'),
-    h('p', { class: 'muted full', style: 'margin:0' }, 'Lo que cambies acá se ve al instante en la web.'),
-    fields.map(([k, label, type, ph]) => {
-      if (k === 'h') return h('h3', { class: 'full sub' }, label);
-      let el;
-      if (type === 'yesno') el = h('select', { id: 's-' + k }, h('option', { value: 'no' }, 'No: el contrato sale marcado "en revisión legal"'), h('option', { value: 'si' }, 'Sí: ya está aprobado'));
-      else if (type === 'area' || type === 'big') el = h('textarea', { id: 's-' + k, maxlength: type === 'big' ? 8000 : 600, style: type === 'big' ? 'min-height:260px' : null, placeholder: type === 'big' ? 'Dejalo vacío para usar el modelo base' : '' });
-      else el = h('input', { id: 's-' + k, maxlength: type === 'tel' ? 20 : 120, inputmode: type === 'tel' ? 'tel' : type === 'num' ? 'decimal' : null, placeholder: ph || '' });
-      el.value = S[k] || '';
-      inputs[k] = el;
-      return h('label', { class: ['area', 'big'].includes(type) || k === 'aviso' ? 'full' : '', for: 's-' + k }, label, el);
-    }),
-    h('div', { class: 'full row' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar'), h('a', { class: 'btn ghost', href: '#/' }, 'Ver la web')));
+    h('div', { class: 'adm-set-head' }, h('h2', {}, 'Ajustes de la web'), h('p', { class: 'muted' }, 'Tocá un grupo para abrirlo. Lo que guardes se ve al instante en la web.')),
+    groups.map((g) => h('details', { class: 'adm-sec', open: ADM_OPEN.has(g.t), ontoggle: (e) => (e.target.open ? ADM_OPEN.add(g.t) : ADM_OPEN.delete(g.t)) },
+      h('summary', {}, h('span', {}, g.t, h('small', {}, g.d))),
+      h('div', { class: 'form adm-in' }, g.f.map(field)))),
+    h('div', { class: 'adm-save' }, h('button', { class: 'btn', type: 'submit' }, 'Guardar cambios'), h('a', { class: 'btn ghost', href: '#/' }, 'Ver la web')));
 }
 function teamBox(team) {
   const email = h('input', { type: 'email', id: 't-email', placeholder: 'correo@ejemplo.com' });
