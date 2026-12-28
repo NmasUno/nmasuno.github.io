@@ -7,12 +7,12 @@
 /* Encabezado y pie (toda la web) */
 .top{background:var(--card);backdrop-filter:none;border-bottom:1px solid var(--line2)}
 .brand span{font-family:var(--sc);font-weight:600;font-size:18px;letter-spacing:4px}
-.nav{font-family:var(--sc);font-weight:600;font-size:16px;letter-spacing:.9px;text-transform:uppercase;gap:2px 15px}
+.nav{font-family:var(--sc);font-weight:600;font-size:15.5px;letter-spacing:.7px;text-transform:uppercase;gap:2px 14px}
 .foot{border-top:1px solid var(--line2)}
 .top .btn{border-radius:0;font-family:var(--sc);font-weight:700;font-size:16px;letter-spacing:1.2px;text-transform:uppercase}
 @media (min-width:901px){.top-in{flex-wrap:nowrap}.nav{flex:1 1 auto;justify-content:center}.acct{flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}}
-@media (max-width:1240px){.nav{font-size:15px;letter-spacing:.4px;gap:0 12px}.nav a{padding:5px 0}}
-@media (max-width:900px){.top-in{gap:4px 14px;padding-top:10px;padding-bottom:6px}.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 -20px;padding:0 20px;gap:0 18px}.nav::-webkit-scrollbar{display:none}.nav a{padding:10px 0}}
+@media (max-width:1240px){.nav{font-size:14.5px;letter-spacing:.3px;gap:0 10px}.nav a{padding:5px 0}}
+@media (max-width:900px){.top-in{gap:4px 14px;padding-top:10px;padding-bottom:6px}.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 -20px;padding:0 20px;gap:0 18px}.nav::-webkit-scrollbar{display:none}.nav{font-size:16px;letter-spacing:.8px}.nav a{padding:10px 0}}
 @media (max-width:480px){.brand img{height:28px}.brand span{font-size:15px;letter-spacing:2.5px}.top .btn{min-height:38px;padding:0 14px;font-size:15px}}
 
 /* ---------- Portada con fotos ---------- */
