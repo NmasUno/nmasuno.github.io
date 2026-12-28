@@ -590,7 +590,7 @@ const ENTREVISTAS = [
 ];
 const CULTURA = [
   ['01', 'k1-ruta.jpg', 'Motociclista acelerando en una deportiva blanca', 'En ruta', 'Las rodadas de la comunidad, en video.', INSTAGRAM + '/reels/'],
-  ['02', 'k4-bonneville.jpg', 'Tanque con la bandera británica de una Triumph Bonneville en el taller', 'Restauraciones', 'La puesta a punto de una Triumph Bonneville.', ''],
+  ['02', 'k4-bonneville.jpg', 'Tanque con la bandera británica de una Triumph Bonneville en el taller', 'Restauraciones', 'La puesta a punto de una Triumph Bonneville.', '', 'Próximamente'],
   ['03', 'k5-dyno.jpg', 'BMW deportiva en un banco de pruebas', 'Banco de pruebas', 'Las motos, medidas en el banco.', igReel('DfILZ6YxZwB')],
   ['04', 'k3-buzo.jpg', 'Buzo negro con el logo N+1 y el eslogan en la espalda', 'Indumentaria', 'El buzo N+1, con el eslogan en la espalda.', '', 'Próximamente'],
 ];
@@ -2382,12 +2382,9 @@ async function viewTeam() {
       h('a', { class: 'btn small ghost', href: `#/moto/${b.id}` }, 'Ver'),
       isAdmin ? h('button', { class: 'btn small danger', onclick: () => deleteBike(b) }, 'Borrar') : null);
   };
+  const head = h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
+    h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Moto de N+1'), h('a', { class: 'btn ghost', href: '#/equipo/moto/nueva-accesorio' }, '+ Accesorio de N+1'), h('a', { class: 'btn ghost', href: '#/equipo/publicacion/nueva' }, '+ Publicación')));
   const sections = [
-    h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, isAdmin ? 'PANEL DE ADMINISTRACIÓN' : 'PANEL DEL EQUIPO'), h('h1', { class: 'page-title' }, `Hola, ${ACC.name}`)),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/equipo/moto/nueva' }, '+ Moto de N+1'), h('a', { class: 'btn ghost', href: '#/equipo/moto/nueva-accesorio' }, '+ Accesorio de N+1'))),
-    h('nav', { class: 'chips', 'aria-label': 'Secciones del panel' },
-      [['p-pend', `Para revisar (${pend.length})`], ['p-pro', `Cuentas profesionales${proReq.length ? ' (' + proReq.length + ' pedidos)' : ''}`], ['p-acc', 'Accesorios'], ['p-com', 'Comunidad de la app'], ['p-posts', 'Publicaciones'], ['p-asoc', 'Asociados'], ['p-negreq', 'Negocios que piden sumarse'], ['p-buscan', 'Busco moto'], ['p-eventos', 'Eventos'], ['p-ident', `Vendedores (${idPend.length} por verificar)`], ['p-stats', 'Estadísticas'], ['p-motos', 'Motos de N+1'], ['p-vend', 'De vendedores'], isAdmin ? ['p-textos', 'Textos y venta'] : null, isAdmin ? ['p-legal', 'Políticas'] : null, isAdmin ? ['p-equipo', 'Equipo'] : null].filter(Boolean)
-        .map(([id, t]) => h('button', { class: 'chip', type: 'button', onclick: () => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth' }) }, t))),
     h('div', { class: 'box', id: 'p-pend' }, h('h2', {}, `Para revisar (${pend.length})`),
       pend.length ? h('div', { class: 'list' }, pend.map(row)) : h('p', { class: 'muted' }, 'No hay nada pendiente.')),
     h('div', { class: 'box', id: 'p-ident' }, h('h2', {}, `Vendedores (${idPend.length} por verificar)`),
@@ -2412,8 +2409,54 @@ async function viewTeam() {
       all.some(isAcc) ? h('div', { class: 'list' }, all.filter(isAcc).map(row)) : h('p', { class: 'muted' }, 'Todavía no hay accesorios publicados.')),
   ];
   if (isAdmin) sections.push(await textsBox(), await legalBox(), teamBox(team));
-  else sections.push(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));
-  $main.replaceChildren(h('div', { class: 'wrap panel' }, sections));
+  // El panel se ordena en pestañas: primero lo que hay que atender, después cada tema por separado
+  const boxes = sections.filter((x) => x && x.nodeType);
+  const take = (ids) => ids.map((id) => boxes.find((x) => x.id === id)).filter(Boolean);
+  const negNew = Number(((boxes.find((x) => x.id === 'p-negreq')?.querySelector('h2')?.textContent || '').match(/\((\d+) nuev/) || [])[1] || 0);
+  const enVenta = all.filter((b) => ['venta', 'reservada'].includes(b.status) && !isAcc(b)).length;
+  const vendidas = all.filter((b) => b.status === 'vendida' && !isAcc(b)).length;
+  const groups = [
+    { key: 'inicio', title: 'Inicio', n: pend.length, help: 'Lo que está esperando que lo revises. Si acá no hay nada, está todo al día.', ids: ['p-pend'] },
+    { key: 'garage', title: 'Garage', n: 0, help: 'Todas las motos y accesorios publicados. Cambiá el estado desde la lista o tocá «Editar» para modificar fotos, precio y datos.', ids: ['p-motos', 'p-vend', 'p-acc', 'p-stats'], find: true },
+    { key: 'vendedores', title: 'Vendedores', n: idPend.length + proReq.length, help: 'Verificá la identidad de quienes quieren vender y activá las cuentas profesionales.', ids: ['p-ident', 'p-pro'], find: true },
+    { key: 'comunidad', title: 'Comunidad', n: 0, help: 'Lo que pasa en la app: usuarios, contenido y los pedidos de «Busco moto».', ids: ['p-com', 'p-buscan'], find: true },
+    { key: 'contenido', title: 'Novedades y eventos', n: 0, help: 'Las publicaciones de «Novedades» y el calendario de eventos que se ven en la web y en la app.', ids: ['p-posts', 'p-eventos'], find: true },
+    { key: 'negocios', title: 'Negocios', n: negNew, help: 'Los negocios asociados que aparecen en el mapa de la app y los que piden sumarse.', ids: ['p-asoc', 'p-negreq'], find: true },
+    isAdmin ? { key: 'ajustes', title: 'Ajustes', n: 0, help: 'Textos y precios de la web, textos legales y quiénes forman el equipo.', ids: ['p-textos', 'p-legal', 'p-equipo'] } : null,
+  ].filter(Boolean);
+  const placed = new Set(groups.flatMap((g) => g.ids));
+  const rest = boxes.filter((x) => !placed.has(x.id));   // nada queda sin mostrar
+  let tab = 'inicio';
+  try { tab = sessionStorage.getItem('n1-panel') || 'inicio'; } catch (e) { /* sin almacenamiento */ }
+  if (!groups.some((g) => g.key === tab)) tab = 'inicio';
+  const panes = {}, tabs = {};
+  const show = (key, top) => {
+    tab = key;
+    try { sessionStorage.setItem('n1-panel', key); } catch (e) { /* sin almacenamiento */ }
+    for (const g of groups) { panes[g.key].hidden = g.key !== key; tabs[g.key].setAttribute('aria-selected', String(g.key === key)); }
+    if (top) bar.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  const card = (n, label, key, todo) => h('button', { type: 'button', class: 'adm-card' + (todo && n ? ' todo' : ''), onclick: () => show(key, true) }, h('b', {}, String(n)), h('span', {}, label));
+  const finder = (pane) => h('input', { type: 'search', class: 'adm-find', placeholder: 'Buscar en esta sección: nombre, marca, modelo…', 'aria-label': 'Buscar en esta sección', oninput: (e) => {
+    const q = norm(e.target.value.trim());
+    pane.querySelectorAll('.list > .item').forEach((it) => { it.hidden = !!q && !norm(it.textContent).includes(q); });
+  } });
+  for (const g of groups) {
+    const pane = h('div', { class: 'adm-pane', id: 'tab-' + g.key, role: 'tabpanel' }, h('p', { class: 'adm-help' }, g.help));
+    if (g.key === 'inicio') pane.append(h('div', { class: 'adm-cards' },
+      card(pend.length, 'Motos para revisar', 'inicio', true), card(idPend.length, 'Vendedores por verificar', 'vendedores', true),
+      card(proReq.length, 'Pedidos de cuenta profesional', 'vendedores', true), card(negNew, 'Negocios nuevos que piden sumarse', 'negocios', true),
+      card(enVenta, 'Motos en venta', 'garage'), card(vendidas, 'Motos vendidas', 'garage')));
+    if (g.find) pane.append(finder(pane));
+    pane.append(...take(g.ids));
+    if (g.key === 'inicio') pane.append(...rest);
+    if (g.key === 'inicio' && !isAdmin) pane.append(h('p', { class: 'muted' }, 'Para borrar motos o cambiar los textos y precios de la web, pedíselo a un administrador.'));
+    panes[g.key] = pane;
+    tabs[g.key] = h('button', { type: 'button', role: 'tab', 'aria-controls': 'tab-' + g.key, onclick: () => show(g.key) }, g.title, g.n ? h('i', { class: 'n', 'aria-label': `${g.n} pendientes` }, String(g.n)) : null);
+  }
+  const bar = h('div', { class: 'adm-tabs', role: 'tablist', 'aria-label': 'Secciones del panel' }, groups.map((g) => tabs[g.key]));
+  show(tab);
+  $main.replaceChildren(h('div', { class: 'wrap panel' }, head, bar, groups.map((g) => panes[g.key])));
 }
 /** Cuentas profesionales: pedidos para activar y cuentas activas */
 function proBox(proReq, pros) {
