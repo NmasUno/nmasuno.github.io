@@ -558,6 +558,103 @@ function heroVideo() {
   }
   return v;
 }
+// ---------- Inicio (diseño con portada de fotos) ----------
+const EXT = { target: '_blank', rel: 'noopener' };
+const igReel = (c) => `https://www.instagram.com/reel/${c}/`;
+// Capítulos y entrevistas publicados en Instagram: [código del reel, ...]
+const CAPITULOS = [
+  ['DgX6fyxBC9D', 'v1-ducati.jpg', 'Ducati Panigale roja rodando en la ruta', 'Capítulo', 'Ducati Panigale V4 R'],
+  ['DgVZZqsBTJv', 'v2-m1000.jpg', 'BMW M 1000 RR rodando en la ruta', 'Comparativa', 'Aprilia RSV4 vs BMW M 1000 RR'],
+  ['Df75itrzc_M', 'v3-re.jpg', 'Motociclista de pie junto a tres Royal Enfield', 'Capítulo', 'Royal Enfield'],
+];
+const ENTREVISTAS = [
+  ['DgBCjkuBVvQ', 'KOVE', '625', 'Alfredo Muñoz', 'josealfredomunozbaez'],
+  ['Df2auE1x7uG', 'Suzuki', 'GSX-R600', 'Eduardo Portillo', ''],
+  ['DfsAIr7xgke', 'Suzuki', 'GSX-R750', 'David Parra', 'davidparra.coach'],
+  ['Dfh1lieR46b', 'Honda', 'Transalp 750', 'Pelado en Moto', 'pelado_en_moto'],
+  ['DfXr7eSxuHY', 'KOVE', '350RR', 'Katherin Riquelme', 'katherinriquelme'],
+  ['DfNKhWqxcm3', 'BMW', 'S 1000 XR', 'Ever Ayala', 'everayala1'],
+  ['DfDEspxR7yd', 'Voge', '800 Rally', 'Larissa Koenig', 'larikoenig29'],
+  ['De4qvUSxJbR', 'Royal Enfield', 'Meteor 350', 'Pamela Machado', 'pamemachadom'],
+  ['DeueOfGxICl', 'Buller', '200', '', '__diazz_11'],
+  ['DekCOh1Rqw9', 'CFMoto', 'MT 650', 'Lore Alvarenga', 'alvalo_'],
+  ['DeZ27NRpuFG', 'Suzuki', 'GSX-R1000R', 'Eduardo Vazquez', 'eduvaz54'],
+  ['DeAN5wlpa4B', 'BMW', 'S 1000 RR', 'Nicolás Enciso', 'nicolasenciso94'],
+  ['Dd1kgDmR8DS', 'Yamaha', 'Tracer', 'Ivan Rojas', 'ivan_rojmier'],
+  ['DdNFZV2x57w', 'Yamaha', 'MT-09', 'Alisson', '_alisslramz_'],
+  ['Dc4OTCGzJdC', 'Kawasaki', 'ZX-10R KRT', 'Christian Areco', 'chris_areco'],
+  ['DcuBkeopofs', 'Triumph', 'Speed Triple 1050', 'Javier Pérez', ''],
+  ['Dcl1wJWhGjV', 'Royal Enfield', 'Classic 500', 'Denis Galeano', ''],
+  ['DczP6KAxNTU', 'Suzuki', 'GSX-R750 K1', 'David Gómez', 'david_g0mez_'],
+];
+const CULTURA = [
+  ['01', 'k1-ruta.jpg', 'Motociclista acelerando en una deportiva blanca', 'En ruta', 'Las rodadas de la comunidad, en video.', INSTAGRAM + '/reels/'],
+  ['02', 'k4-bonneville.jpg', 'Tanque con la bandera británica de una Triumph Bonneville en el taller', 'Restauraciones', 'La puesta a punto de una Triumph Bonneville.', ''],
+  ['03', 'k5-dyno.jpg', 'BMW deportiva en un banco de pruebas', 'Banco de pruebas', 'Las motos, medidas en el banco.', igReel('DfILZ6YxZwB')],
+  ['04', 'k3-buzo.jpg', 'Buzo negro con el logo N+1 y el eslogan en la espalda', 'Indumentaria', 'El buzo N+1, con el eslogan en la espalda.', '', 'Próximamente'],
+];
+const wrap = (...kids) => h('div', { class: 'wrap' }, ...kids);
+const secHead = (kicker, title, ...extra) => h('div', { class: 'sec-head rv' }, h('div', {}, h('span', { class: 'kicker' }, kicker), h('h2', {}, title)), ...extra);
+const tile = (href, img, alt, kids, attrs) => h(href ? 'a' : 'div', { class: 'tile', href: href || null, ...(attrs || {}) },
+  h('img', { src: img, alt, loading: 'lazy' }), h('div', { class: 'sh', 'aria-hidden': 'true' }), kids);
+const tileTx = (small, title, text) => h('div', { class: 'tx' }, small ? h('small', {}, small) : null, h('b', {}, title), text ? h('span', {}, text) : null);
+
+/** Portada: fotos que pasan solas, con puntos, flechas y deslizar con el dedo */
+function cover(slides) {
+  const N = slides.length;
+  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const slide = (s, k, clone) => h('div', { class: 'cv-s' + (s.dyn ? ' dyn' : ''), 'aria-hidden': clone ? 'true' : null },
+    h('img', { src: k === 0 || clone ? s.img : null, 'data-src': k === 0 || clone ? null : s.img, alt: '', style: s.pos ? `object-position:${s.pos}` : null }),
+    h('div', { class: 'cv-shade', 'aria-hidden': 'true' }),
+    h('div', { class: 'cv-tx' },
+      h('span', { class: 'cv-e' }, s.eyebrow),
+      h(k === 0 && !clone ? 'h1' : 'p', { class: 'cv-t' }, typeof s.title === 'function' ? s.title() : s.title),
+      h('a', { class: 'cv-b', href: s.href, tabindex: clone ? '-1' : null }, s.btn)));
+  const trk = h('div', { class: 'cv-trk' }, slides.map((s, k) => slide(s, k, false)), N > 1 ? slide(slides[0], 0, true) : null);
+  const imgs = [...trk.querySelectorAll('.cv-s > img')];
+  let i = 0, wait = 0, x0 = null;
+  const hold = () => { wait = Date.now() + 12000; };
+  const dots = h('div', { class: 'cv-dots', role: 'group', 'aria-label': 'Fotos de la portada' },
+    slides.map((_, k) => h('button', { type: 'button', 'aria-label': `Foto ${k + 1} de ${N}`, onclick: () => { hold(); go(k); } })));
+  const prep = (n) => { const im = imgs[n % imgs.length]; if (im && im.dataset.src) { im.src = im.dataset.src; delete im.dataset.src; } };
+  const paint = () => { [...dots.children].forEach((d, k) => d.setAttribute('aria-current', String(k === i % N))); prep(i); prep(i + 1); };
+  const set = (n, anim) => { trk.classList.toggle('now', !anim); trk.style.transform = `translateX(${-n * 100}%)`; };
+  function go(n) {
+    if (N < 2) return;
+    if (i === N) { i = 0; set(0, false); void trk.offsetWidth; if (n > N) n = 1; }
+    if (n < 0) { set(N, false); void trk.offsetWidth; n = N - 1; }
+    i = n; set(i, !still); paint();
+    if (still && i === N) { i = 0; set(0, false); }
+  }
+  trk.addEventListener('transitionend', (e) => { if (e.target === trk && i === N) { i = 0; set(0, false); } });
+  trk.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; hold(); }, { passive: true });
+  trk.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 40) go(i + (dx < 0 ? 1 : -1)); }, { passive: true });
+  const arrows = h('div', { class: 'cv-arr' },
+    h('button', { type: 'button', 'aria-label': 'Foto anterior', onclick: () => { hold(); go(i - 1); } }, '‹'),
+    h('button', { type: 'button', 'aria-label': 'Foto siguiente', onclick: () => { hold(); go(i + 1); } }, '›'));
+  const box = h('section', { class: 'cv', 'aria-label': 'Portada', onmouseenter: hold }, trk, N > 1 ? dots : null, N > 1 ? arrows : null);
+  paint();
+  if (!still && N > 1) { const t = setInterval(() => { if (!box.isConnected) return clearInterval(t); if (document.hidden || Date.now() < wait) return; go(i + 1); }, 5500); }
+  return box;
+}
+/** Moto de N+1 en grande, con pestañas para elegir y su ficha corta */
+function showcase(list, num, pick, onPick) {
+  const b = list[Math.min(pick, list.length - 1)];
+  const spec = (k, v, cls) => h('div', { class: cls || null }, h('span', {}, k), h('b', {}, v));
+  const nf = b.photos.length;
+  return [
+    h('div', { class: 'gs-tabs', role: 'tablist', 'aria-label': 'Motos de N+1 en venta' },
+      list.map((x, k) => h('button', { type: 'button', role: 'tab', 'aria-selected': String(x === b), onclick: () => onPick(k) }, `${x.brand} ${x.model}`))),
+    h('a', { class: 'gs-ph', href: `#/moto/${b.id}`, 'aria-label': `${b.brand} ${b.model}, ver detalles y fotos` },
+      b.photos[0] ? h('img', { src: b.photos[0], alt: `${b.brand} ${b.model}` }) : bikeSvg(),
+      h('div', { class: 'badges' }, badgesFor(b)),
+      h('span', { class: 'gs-cap' }, nf > 1 ? `Garage N+1 · ${nf} fotos` : 'Garage N+1')),
+    h('div', { class: 'gs-specs' },
+      spec('Año', b.year || '—'), spec('Kilómetros', b.km != null ? Number(b.km).toLocaleString('es-PY') : '—'),
+      spec('Tipo', KINDS[b.kind] || 'Moto'), spec('Precio', priceTxt(b) || 'Consultar', 'gs-pr')),
+    h('div', { class: 'gs-act' }, h('a', { class: 'btn', href: `#/moto/${b.id}` }, 'Ver la moto'), contactBtn(num, b, 'btn ghost'), favBtn(b, ' inline')),
+  ];
+}
 async function viewHome(scrollTo) {
   setTitle();
   const [{ data: bikes, error }, num, S, posts] = await Promise.all([
@@ -585,6 +682,7 @@ async function viewHome(scrollTo) {
   // Dos vitrinas: las motos propias de N+1 y las de vendedores (verificadas por N+1)
   const gridN1 = h('div', { class: 'grid' });
   const gridPart = h('div', { class: 'grid' });
+  let pick = 0;
   const pintar = () => {
     const vis = applyF(enVenta);
     const n1 = vis.filter((b) => b.owner_type !== 'particular');
@@ -593,56 +691,108 @@ async function viewHome(scrollTo) {
     const limpiar = (t) => h('button', { class: 'linkbtn', type: 'button', onclick: () => { clearF(); viewHome('buscar'); } }, t);
     count.replaceChildren(nF ? `${vis.length} ${vis.length === 1 ? 'moto coincide' : 'motos coinciden'} con tu búsqueda · ` : `${enVenta.length} ${enVenta.length === 1 ? 'moto' : 'motos'} en venta`, nF ? limpiar('Limpiar filtros') : '');
     const noMatch = (who) => h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, `Ninguna moto ${who} coincide`), 'Probá con otros filtros o ', limpiar('limpialos'), '.');
+    // Sin filtros y con pocas motos propias, N+1 las muestra en grande (una por vez)
+    const big = !error && !nF && n1.length > 0 && n1.length <= 6;
+    gridN1.className = big ? 'gs' : 'grid';
     gridN1.replaceChildren(...(error ? [h('div', { class: 'empty', style: 'grid-column:1/-1' }, h('h3', {}, 'No pudimos cargar las motos'), 'Revisá tu conexión y recargá la página.')]
+      : big ? showcase(n1, num, pick, (k) => { pick = k; pintar(); })
       : n1.length ? n1.map(card) : nF ? [noMatch('de N+1')] : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Muy pronto, las motos de N+1'), 'El garage N+1 va a publicar acá sus motos propias.')]));
     gridPart.replaceChildren(...(error ? [] : part.length ? part.map(card) : nF ? [noMatch('de vendedores')] : [h('div', { class: 'empty slim', style: 'grid-column:1/-1' }, h('h3', {}, 'Todavía no hay motos de vendedores'), '¿Querés vender la tuya? ', h('a', { href: '#/vender' }, 'Publicala con N+1'), '.')]));
   };
   const bar = filterBar(enVenta, () => pintar());
   pintar();
-  $main.replaceChildren(
+  // Portada
+  const feat = enVenta.find((b) => b.owner_type !== 'particular' && b.photos[0]) || enVenta.find((b) => b.photos[0]);
+  const slides = [
+    { img: 'media/p3/c1-casco.jpg', pos: '68% center', eyebrow: 'Comunidad N+1 · Paraguay', title: () => [S.hero_titulo + ' ', h('em', {}, S.hero_verde)], btn: 'Ver motos en venta', href: '#/#motos' },
+    feat ? { dyn: true, img: feat.photos[0], eyebrow: `En venta${priceTxt(feat) ? ' · ' + priceTxt(feat) : ''}`, title: `${feat.brand} ${feat.model}`, btn: 'Ver la moto', href: `#/moto/${feat.id}` } : null,
+    { img: 'media/p3/c3-vender.jpg', pos: '62% center', eyebrow: 'Vendé con N+1', title: '¿Tenés una moto para vender?', btn: 'Quiero vender mi moto', href: '#/vender' },
+    { img: 'media/p3/c4-comunidad.jpg', pos: '72% center', eyebrow: 'Calendario motero · Paraguay', title: 'Rodá con la comunidad', btn: 'Ver rodadas y eventos', href: '#/#comunidad' },
+    { img: 'media/p3/c5-app.jpg', pos: '45% center', eyebrow: S.app_play_url || S.app_ios_url ? 'App N+1' : 'App N+1 · Muy pronto', title: 'Registrá tus rodadas', btn: 'Conocer la app', href: '#/#app' },
+  ].filter(Boolean);
+  // Comunidad: lo que viene del calendario de eventos
+  const today = new Date().toISOString().slice(0, 10);
+  const soon = evs.find((e) => e.kind === 'n1');
+  const dom = evs.find((e) => e.kind === 'n1_domingo');
+  const nEv = evs.filter((e) => e.kind !== 'n1' && e.kind !== 'n1_domingo' && (!e.starts_on || (e.ends_on || e.starts_on) >= today)).length;
+  const sold3 = (b) => tile(`#/moto/${b.id}`, b.photos[0] || 'media/p3/bg-detalle.jpg', `${b.brand} ${b.model} vendida`,
+    [h('span', { class: 'soon' }, 'Vendida'), tileTx(null, `${b.brand} ${b.model}`, negotiated(b) ? `${soldTxt(b)} · precio negociado` : thanks(b))]);
+  $main.replaceChildren(h('div', { class: 'p3' },
     S.aviso ? h('div', { class: 'aviso', role: 'note' }, h('div', { class: 'wrap' }, S.aviso)) : '',
-    h('section', { class: 'hero has-vid' }, heroVideo(), h('div', { class: 'hero-shade', 'aria-hidden': 'true' }), h('div', { class: 'wrap' },
-      h('span', { class: 'tag' }, 'COMUNIDAD N+1 · PARAGUAY'),
-      h('h1', {}, S.hero_titulo + ' ', h('em', {}, S.hero_verde)),
-      h('p', {}, S.hero_texto),
-      h('div', { class: 'row' }, h('a', { class: 'btn', href: '#/#motos' }, 'Ver motos en venta'), h('a', { class: 'btn ghost', href: '#/vender' }, 'Vender mi moto')))),
-    h('section', { class: 'sec fsec', id: 'buscar' }, h('div', { class: 'wrap' }, h('h2', { class: 'fh' }, 'Buscá tu próxima moto'), bar, count)),
-    h('section', { class: 'sec', id: 'motos' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DEL GARAGE N+1'), h('h2', {}, 'Motos de N+1'))),
-      gridN1)),
-    h('section', { class: 'sec', id: 'vendedores' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DE LA COMUNIDAD · VERIFICADAS POR N+1'), h('h2', {}, 'Motos de vendedores')),
-        h('a', { class: 'btn small ghost', href: '#/vender' }, 'Vender la mía')),
-      gridPart)),
-    h('section', { class: 'sec', id: 'accesorios' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'DE LA COMUNIDAD · SE VENDEN POR SEPARADO'), h('h2', {}, 'Accesorios en venta')),
-        h('a', { class: 'btn small ghost', href: '#/mis-motos/nueva-accesorio' }, 'Vender un accesorio')),
+    cover(slides),
+    h('section', { class: 'sec', id: 'buscar' }, wrap(
+      secHead('Motos con historia', 'En el garage', h('a', { class: 'btn small ghost', href: '#/vender' }, 'Vender la mía')),
+      h('p', { class: 'lead', style: 'margin:-12px 0 26px' }, S.hero_texto),
+      bar, count)),
+    h('section', { class: 'sec sub', id: 'motos' }, wrap(h('span', { class: 'kicker' }, 'Motos de N+1'), gridN1)),
+    h('section', { class: 'sec sub', id: 'vendedores' }, wrap(h('span', { class: 'kicker' }, 'De vendedores · verificadas por N+1'), gridPart)),
+    h('section', { class: 'sec', id: 'comunidad' }, wrap(
+      secHead('Comunidad N+1 · Paraguay', 'Rodá con la comunidad'),
+      h('div', { class: 'mz rv' },
+        tile('#/#eventos', 'media/p3/t1-ruta.jpg', 'Motociclista en una BMW deportiva rodando por la ruta',
+          tileTx(null, 'Rodadas y eventos', nEv ? `Calendario motero · ${nEv} ${nEv === 1 ? 'evento' : 'eventos'} en todo el país` : 'El calendario motero de Paraguay')),
+        tile('#/#eventos', 'media/p3/t2-estacion.jpg', 'Motociclista junto a su moto en la estación, con palmeras de fondo',
+          tileTx(dom ? (dom.status === 'proximamente' ? 'Próximamente · los domingos' : 'Todos los domingos') : 'Los domingos', dom ? dom.title : 'Juntadas N+1')),
+        tile('#/#eventos', 'media/p3/t3-frente.jpg', 'Motociclista de frente sobre una moto deportiva en la ruta',
+          tileTx(soon ? `${soon.status === 'proximamente' ? 'Próximamente' : evWhen(soon)} · ${(soon.price_note || 'Con entrada').toLowerCase()}` : 'Comunidad', soon ? soon.title : 'Evento N+1'))),
+      h('div', { class: 'mz-links rv' },
+        h('a', { href: '#/#buscan' }, h('b', {}, 'Busco moto →'), h('span', {}, 'Publicá qué moto querés y cuánto pagarías.')),
+        h('a', { href: '#/#accesorios' }, h('b', {}, 'Accesorios →'), h('span', {}, 'Vendé el casco, escape o baúl que ya no usás.')),
+        h('a', { href: '#/#negocios' }, h('b', {}, 'Negocios moteros →'), h('span', {}, 'Poné tu taller o local en el mapa de la app.'))))),
+    eventsSection(evs),
+    h('section', { class: 'sec', id: 'capitulos' }, wrap(
+      secHead('N+1 en video', 'Capítulos', h('a', { class: 'more', href: 'https://youtube.com/@nmasun1', ...EXT }, 'Ver el canal de YouTube →')),
+      h('div', { class: 'caps rv' }, CAPITULOS.map(([c, img, alt, tag, name]) => tile(igReel(c), 'media/p3/' + img, alt, [h('span', { class: 'play', 'aria-hidden': 'true' }), tileTx(tag, name)], EXT))))),
+    h('section', { class: 'sec', id: 'entrevistas' }, wrap(
+      h('div', { class: 'sec-head rv' }, h('div', {},
+        h('span', { class: 'kicker' }, `Entrevistas · ${ENTREVISTAS.length} motos`), h('h2', {}, 'Motos entrevistadas'),
+        h('p', { class: 'lead' }, 'Cada moto tiene un dueño con algo para contar. Tocá una y mirá la entrevista en Instagram.'))),
+      h('div', { class: 'ents rv' },
+        ENTREVISTAS.map(([c, brand, model, name, handle]) => h('a', { class: 'ent', href: igReel(c), ...EXT, 'aria-label': `${brand} ${model}${name ? ' de ' + name : ''}, ver la entrevista en Instagram` },
+          h('div', { class: 'ent-ph' }, h('img', { src: `media/p3/e/${c}.jpg`, alt: '', loading: 'lazy' }), h('i', { 'aria-hidden': 'true' })),
+          h('div', { class: 'ent-in' }, h('small', {}, brand), h('b', {}, model), name ? h('span', {}, name) : null, handle ? h('span', {}, '@' + handle) : null))),
+        h('a', { class: 'ent-cta', href: INSTAGRAM, ...EXT },
+          h('small', {}, 'Instagram · @_nmasuno'), h('b', {}, '¿Querés que entrevistemos tu moto?'),
+          h('span', {}, 'Escribinos por Instagram y mirá ahí todas las entrevistas.'), h('em', {}, 'Ir al Instagram de N+1 →'))))),
+    h('section', { class: 'sec', id: 'cultura' }, wrap(
+      secHead('Cultura N+1', 'Más que un garage'),
+      h('div', { class: 'cult rv' }, CULTURA.map(([n, img, alt, name, text, url, soonTag]) => tile(url, 'media/p3/' + img, alt,
+        [soonTag ? h('span', { class: 'soon' }, soonTag) : null, h('div', { class: 'tx' }, h('span', { class: 'num' }, n), h('hr'), h('b', {}, name), h('span', {}, text))], url ? EXT : null))))),
+    h('section', { class: 'hist3' }, h('img', { src: 'media/p3/bg-detalle.jpg', alt: '', loading: 'lazy' }), h('div', { class: 'sh', 'aria-hidden': 'true' }), wrap(
+      h('div', { class: 'rv' }, h('span', { class: 'kicker' }, 'Motos con historia'), h('h2', {}, 'Sabés qué comprás'),
+        h('p', { class: 'lead' }, 'Cada moto del garage se publica con su historia, para que la conozcas bien antes de consultar.')),
+      h('div', { class: 'steps3 rv' }, [['01', 'Ingreso al garage', 'Con fecha y kilómetros'], ['02', 'Revisada por el equipo N+1', 'Documentación verificada'], ['03', 'Accesorios incluidos', 'Con fotos puestos en la moto'], ['04', 'Fotos y video', 'Mirala bien antes de consultar']]
+        .map(([n, t, d]) => h('div', {}, h('i', {}, n), h('b', {}, t), h('span', {}, d)))))),
+    h('section', { class: 'sec', id: 'accesorios' }, wrap(
+      secHead('De la comunidad · se venden por separado', 'Accesorios en venta', h('a', { class: 'btn small ghost', href: '#/mis-motos/nueva-accesorio' }, 'Vender un accesorio')),
       accs.length > 1 ? accChips : null,
       gridAcc)),
-    posts.length ? h('section', { class: 'sec', id: 'novedades' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'COMUNIDAD N+1'), h('h2', {}, 'Novedades')),
-        h('a', { class: 'btn small ghost', href: '#/novedades' }, 'Ver todas')),
-      h('div', { class: 'post-grid' }, posts.map(postCard)))) : h('span', { id: 'novedades' }),
     buscanSection(wanted, num),
-    eventsSection(evs),
     negocioSection(num),
-    appSection(S),
-    vendidas.length ? h('section', { class: 'sec', id: 'vendidas' }, h('div', { class: 'wrap' },
-      h('div', { class: 'sec-head' }, h('div', {}, h('span', { class: 'kicker' }, 'GRACIAS POR CONFIAR EN N+1'), h('h2', {}, 'Ya encontraron dueño'))),
-      h('div', { class: 'sold-grid' }, vendidas.map(soldCard)))) : h('span', { id: 'vendidas' }),
-    h('section', { class: 'sec' }, h('div', { class: 'wrap two' },
-      h('div', { class: 'sellbox' },
-        h('span', { class: 'kicker' }, 'VENDÉ CON N+1'),
-        h('h2', {}, '¿Tenés una moto para vender?'),
+    posts.length ? h('section', { class: 'sec', id: 'novedades' }, wrap(
+      secHead('Comunidad N+1', 'Novedades', h('a', { class: 'btn small ghost', href: '#/novedades' }, 'Ver todas')),
+      h('div', { class: 'post-grid' }, posts.map(postCard)))) : h('span', { id: 'novedades' }),
+    h('section', { class: 'sec', id: 'vendidas' }, wrap(h('div', { class: 'sell3' },
+      h('div', { class: 'rv' },
+        h('span', { class: 'kicker' }, 'Vendé con N+1'), h('h2', {}, '¿Tenés una moto para vender?'),
         h('p', {}, 'Publicala en el garage N+1: verificamos la documentación, la mostramos a toda la comunidad y te ayudamos a cerrar la venta.'),
         h('a', { class: 'btn', href: '#/vender' }, 'Quiero vender mi moto')),
-      h('div', { class: 'redes' },
-        h('div', { class: 'redes-head' }, h('img', { src: 'logo.png', alt: 'N+1' }), h('div', {}, h('b', {}, 'Seguinos en redes'), h('span', {}, S.redes_texto))),
-        h('div', { class: 'redes-grid' }, REDES.map((r) => h('a', { href: r.url, target: '_blank', rel: 'noopener', 'aria-label': `${r.label} de N+1` }, ico(r.glyph), r.label)))))),
-    h('section', { class: 'cta', id: 'contacto' }, h('div', { class: 'wrap' },
+      vendidas.length
+        ? h('div', { class: 'rv' }, h('span', { class: 'kicker' }, 'Ya encontraron dueño'), h('div', { class: 'sold3' }, vendidas.slice(0, 4).map(sold3)))
+        : h('div', { class: 'tile rv', style: 'aspect-ratio:3/2' }, h('img', { src: 'media/p3/x-palmeras.jpg', alt: 'Motociclista en una deportiva frente a la estación', loading: 'lazy' }))))),
+    h('section', { class: 'sec', id: 'somos' }, wrap(h('div', { class: 'somos' },
+      h('div', { class: 'rv' },
+        h('span', { class: 'kicker' }, 'Comunidad N+1 · Paraguay'), h('h2', {}, 'Somos N+1'),
+        h('p', { class: 'slogan' }, S.hero_titulo + ' ', h('em', {}, S.hero_verde)),
+        h('p', { class: 'txt' }, 'Una comunidad de motociclistas de Paraguay: un garage para comprar y vender motos con historia, rodadas y eventos, y una app para registrarlo todo.'),
+        h('p', { class: 'txt', style: 'font-size:15px;color:var(--muted)' }, 'Seguinos en redes · ', S.redes_texto),
+        h('div', { class: 'redes3' }, REDES.map((r) => h('a', { href: r.url, ...EXT, 'aria-label': `${r.label} de N+1` }, ico(r.glyph), r.label)))),
+      h('div', { class: 'tile rv' }, h('img', { src: 'media/p3/n1-moto.jpg', alt: 'Moto deportiva blanca, verde y negra con el logo N+1 Racing Team en el carenado', loading: 'lazy' }))))),
+    appSection(S),
+    h('section', { class: 'cta3', id: 'contacto' }, h('img', { src: 'media/p3/x-palmeras.jpg', alt: '', loading: 'lazy' }), h('div', { class: 'sh', 'aria-hidden': 'true' }), wrap(
       h('div', {}, h('h2', {}, S.cta_titulo), h('p', {}, S.cta_texto)),
-      contactBtn(num, null, 'btn dark'))),
-  );
+      contactBtn(num, null, 'btn'))),
+  ));
   if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView();
   else window.scrollTo(0, 0);
 }
