@@ -10,6 +10,7 @@
 .nav{font-family:var(--sc);font-weight:600;font-size:16px;letter-spacing:.9px;text-transform:uppercase;gap:2px 15px}
 .foot{border-top:1px solid var(--line2)}
 .top .btn{border-radius:0;font-family:var(--sc);font-weight:700;font-size:16px;letter-spacing:1.2px;text-transform:uppercase}
+@media (max-width:1240px){.nav{font-size:15px;letter-spacing:.4px;gap:2px 12px}}
 @media (max-width:900px){.top-in{gap:4px 14px;padding-top:10px;padding-bottom:6px}.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 -20px;padding:0 20px;gap:0 18px}.nav::-webkit-scrollbar{display:none}.nav a{padding:10px 0}}
 @media (max-width:480px){.brand img{height:28px}.brand span{font-size:15px;letter-spacing:2.5px}.top .btn{min-height:38px;padding:0 14px;font-size:15px}}
 
