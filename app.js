@@ -561,6 +561,7 @@ function heroVideo() {
 // ---------- Inicio (diseño con portada de fotos) ----------
 const EXT = { target: '_blank', rel: 'noopener' };
 const igReel = (c) => `https://www.instagram.com/reel/${c}/`;
+const isZx = (b) => /zx[\s-]?6r/i.test(String(b.model || ''));
 // Capítulos y entrevistas publicados en Instagram: [código del reel, ...]
 const CAPITULOS = [
   ['DgX6fyxBC9D', 'v1-ducati.jpg', 'Ducati Panigale roja rodando en la ruta', 'Capítulo', 'Ducati Panigale V4 R'],
@@ -595,46 +596,127 @@ const CULTURA = [
 ];
 const wrap = (...kids) => h('div', { class: 'wrap' }, ...kids);
 const secHead = (kicker, title, ...extra) => h('div', { class: 'sec-head rv' }, h('div', {}, h('span', { class: 'kicker' }, kicker), h('h2', {}, title)), ...extra);
-const tile = (href, img, alt, kids, attrs) => h(href ? 'a' : 'div', { class: 'tile', href: href || null, ...(attrs || {}) },
-  h('img', { src: img, alt, loading: 'lazy' }), h('div', { class: 'sh', 'aria-hidden': 'true' }), kids);
+const tile = (href, img, alt, kids, attrs, vid) => h(href ? 'a' : 'div', { class: 'tile', href: href || null, ...(attrs || {}) },
+  h('img', { src: img, alt, loading: 'lazy' }), vid ? loopVideo(vid, img, 'loop') : null, h('div', { class: 'sh', 'aria-hidden': 'true' }), kids);
 const tileTx = (small, title, text) => h('div', { class: 'tx' }, small ? h('small', {}, small) : null, h('b', {}, title), text ? h('span', {}, text) : null);
 
-/** Portada: fotos que pasan solas, con puntos, flechas y deslizar con el dedo */
+const calm = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches || !!(navigator.connection && navigator.connection.saveData);
+/** Video corto, mudo y en bucle (se carga recién cuando hace falta) */
+function loopVideo(src, poster, cls) {
+  const v = h('video', { class: cls || null, poster, 'data-src': src, playsinline: true, loop: true, preload: 'none', 'aria-hidden': 'true', tabindex: '-1', disablepictureinpicture: true, draggable: 'false' });
+  v.muted = true; v.defaultMuted = true;
+  return v;
+}
+const playVideo = (v) => { if (v.dataset.src) { v.src = v.dataset.src; delete v.dataset.src; } v.play().catch(() => {}); };
+/** Los videos de los cuadros se reproducen solo mientras están a la vista */
+function watchVideos(root) {
+  if (calm() || !('IntersectionObserver' in window)) return;
+  const io = new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.target.isConnected) return io.unobserve(e.target);
+    if (e.isIntersecting) playVideo(e.target); else e.target.pause();
+  }), { threshold: 0.25 });
+  root.querySelectorAll('video.loop').forEach((v) => io.observe(v));
+}
+/** Reproduce un reel de Instagram sin salir de la web */
+function reelBox(url, title) {
+  const v = videoInfo(url);
+  if (!v || !v.src) return window.open(url, '_blank', 'noopener');
+  const esc = (e) => e.key === 'Escape' && close();
+  const close = () => { dlg.remove(); document.removeEventListener('keydown', esc); };
+  const dlg = h('div', { class: 'lb reel-lb', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, onclick: (e) => e.target === dlg && close() },
+    h('button', { class: 'lb-close', type: 'button', 'aria-label': 'Cerrar', onclick: () => close() }, '×'),
+    h('div', { class: 'reel-in' },
+      h('iframe', { src: v.src, title, allow: 'autoplay; encrypted-media; picture-in-picture; fullscreen', allowfullscreen: true }),
+      h('a', { class: 'btn small ghost', href: url, ...EXT }, ico(v.icon), 'Abrir en Instagram')));
+  document.body.append(dlg);
+  document.addEventListener('keydown', esc);
+  dlg.querySelector('.lb-close').focus();
+}
+const reelClick = (code, title) => (e) => { if (e.ctrlKey || e.metaKey || e.shiftKey || e.button) return; e.preventDefault(); reelBox(igReel(code), title); };
+
+/** Portada: videos y fotos que pasan solos; se arrastra con el mouse o el dedo, con puntos y flechas */
 function cover(slides) {
   const N = slides.length;
-  const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const slide = (s, k, clone) => h('div', { class: 'cv-s' + (s.dyn ? ' dyn' : ''), 'aria-hidden': clone ? 'true' : null },
-    h('img', { src: k === 0 || clone ? s.img : null, 'data-src': k === 0 || clone ? null : s.img, alt: '', style: s.pos ? `object-position:${s.pos}` : null }),
-    h('div', { class: 'cv-shade', 'aria-hidden': 'true' }),
-    h('div', { class: 'cv-tx' },
-      h('span', { class: 'cv-e' }, s.eyebrow),
-      h(k === 0 && !clone ? 'h1' : 'p', { class: 'cv-t' }, typeof s.title === 'function' ? s.title() : s.title),
-      h('a', { class: 'cv-b', href: s.href, tabindex: clone ? '-1' : null }, s.btn)));
-  const trk = h('div', { class: 'cv-trk' }, slides.map((s, k) => slide(s, k, false)), N > 1 ? slide(slides[0], 0, true) : null);
-  const imgs = [...trk.querySelectorAll('.cv-s > img')];
-  let i = 0, wait = 0, x0 = null;
+  const still = calm();
+  const slide = (s, clone) => {
+    const first = s === slides[0] && !clone;
+    const media = s.vid && !still ? loopVideo(s.vid, s.img) : h('img', { src: first || clone ? s.img : null, 'data-src': first || clone ? null : s.img, alt: '', draggable: 'false', class: s.dyn ? 'kb' : null });
+    if (s.pos) media.style.objectPosition = s.pos;
+    return h('div', { class: 'cv-s' + (s.dyn ? ' dyn' : ''), 'aria-hidden': clone ? 'true' : null },
+      media, h('div', { class: 'cv-shade', 'aria-hidden': 'true' }),
+      h('div', { class: 'cv-tx' },
+        h('span', { class: 'cv-e' }, s.eyebrow),
+        h(first ? 'h1' : 'p', { class: 'cv-t' }, typeof s.title === 'function' ? s.title() : s.title),
+        s.soon ? h('span', { class: 'cv-soon' }, s.btn) : h('a', { class: 'cv-b', href: s.href, tabindex: clone ? '-1' : null, draggable: 'false' }, s.btn)));
+  };
+  const trk = h('div', { class: 'cv-trk' }, slides.map((s) => slide(s, false)), N > 1 ? slide(slides[0], true) : null);
+  const cells = [...trk.children];
+  const media = cells.map((c) => c.firstElementChild);
+  let i = 0, wait = 0, drag = null, moved = 0, seen = true;
   const hold = () => { wait = Date.now() + 12000; };
-  const dots = h('div', { class: 'cv-dots', role: 'group', 'aria-label': 'Fotos de la portada' },
-    slides.map((_, k) => h('button', { type: 'button', 'aria-label': `Foto ${k + 1} de ${N}`, onclick: () => { hold(); go(k); } })));
-  const prep = (n) => { const im = imgs[n % imgs.length]; if (im && im.dataset.src) { im.src = im.dataset.src; delete im.dataset.src; } };
-  const paint = () => { [...dots.children].forEach((d, k) => d.setAttribute('aria-current', String(k === i % N))); prep(i); prep(i + 1); };
+  const dots = h('div', { class: 'cv-dots', role: 'group', 'aria-label': 'Portada' },
+    slides.map((_, k) => h('button', { type: 'button', 'aria-label': `Ir a la portada ${k + 1} de ${N}`, onclick: () => { hold(); go(k); } })));
+  const prep = (n) => { const m = media[n % cells.length]; if (m && m.tagName === 'IMG' && m.dataset.src) { m.src = m.dataset.src; delete m.dataset.src; } };
+  const paint = () => {
+    [...dots.children].forEach((d, k) => d.setAttribute('aria-current', String(k === i % N)));
+    prep(i); prep(i + 1);
+    cells.forEach((c, k) => {
+      c.classList.toggle('on', k === i);
+      const m = media[k];
+      if (m.tagName !== 'VIDEO') return;
+      if (k === i && seen && !document.hidden) playVideo(m); else m.pause();
+    });
+  };
   const set = (n, anim) => { trk.classList.toggle('now', !anim); trk.style.transform = `translateX(${-n * 100}%)`; };
+  const jump = (k) => {   // salto sin animación entre la primera y su copia del final
+    const a = media[i], b = media[k];
+    if (a && b && a !== b && a.tagName === 'VIDEO' && b.tagName === 'VIDEO' && a.currentTime) { try { b.currentTime = a.currentTime; } catch (e) { /* aún sin cargar */ } }
+    i = k; set(k, false); void trk.offsetWidth;
+  };
   function go(n) {
     if (N < 2) return;
-    if (i === N) { i = 0; set(0, false); void trk.offsetWidth; if (n > N) n = 1; }
-    if (n < 0) { set(N, false); void trk.offsetWidth; n = N - 1; }
+    if (n > N) { jump(0); n = 1; }
+    if (n < 0) { jump(N); n = N - 1; }
+    if (i === N && n < N - 1) jump(0);
     i = n; set(i, !still); paint();
-    if (still && i === N) { i = 0; set(0, false); }
+    if (still && i === N) { jump(0); paint(); }
   }
-  trk.addEventListener('transitionend', (e) => { if (e.target === trk && i === N) { i = 0; set(0, false); } });
-  trk.addEventListener('touchstart', (e) => { x0 = e.touches[0].clientX; hold(); }, { passive: true });
-  trk.addEventListener('touchend', (e) => { if (x0 == null) return; const dx = e.changedTouches[0].clientX - x0; x0 = null; if (Math.abs(dx) > 40) go(i + (dx < 0 ? 1 : -1)); }, { passive: true });
+  trk.addEventListener('transitionend', (e) => { if (e.target === trk && i === N) { jump(0); paint(); } });
   const arrows = h('div', { class: 'cv-arr' },
-    h('button', { type: 'button', 'aria-label': 'Foto anterior', onclick: () => { hold(); go(i - 1); } }, '‹'),
-    h('button', { type: 'button', 'aria-label': 'Foto siguiente', onclick: () => { hold(); go(i + 1); } }, '›'));
+    h('button', { type: 'button', 'aria-label': 'Anterior', onclick: () => { hold(); go(i - 1); } }, '‹'),
+    h('button', { type: 'button', 'aria-label': 'Siguiente', onclick: () => { hold(); go(i + 1); } }, '›'));
   const box = h('section', { class: 'cv', 'aria-label': 'Portada', onmouseenter: hold }, trk, N > 1 ? dots : null, N > 1 ? arrows : null);
+  // Arrastrar con el mouse o con el dedo
+  box.addEventListener('pointerdown', (e) => { if (N < 2 || e.button > 0 || e.target.closest('button')) return; drag = { x: e.clientX, y: e.clientY, id: e.pointerId, on: false }; hold(); });
+  box.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x;
+    if (!drag.on) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(e.clientY - drag.y)) return;
+      drag.on = true;
+      try { box.setPointerCapture(e.pointerId); } catch (err) { /* sin captura */ }
+      box.classList.add('dragging');
+      if (dx > 0 && i === 0) jump(N); else if (dx < 0 && i === N) jump(0);
+    }
+    trk.classList.add('now');
+    trk.style.transform = `translateX(calc(${-i * 100}% + ${dx}px))`;
+  });
+  const drop = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, was = drag.on;
+    drag = null; box.classList.remove('dragging');
+    if (!was) return;
+    moved = Date.now(); hold();
+    if (e.type === 'pointerup' && Math.abs(dx) > Math.min(90, box.clientWidth * 0.14)) go(i + (dx < 0 ? 1 : -1)); else { set(i, !still); paint(); }
+  };
+  box.addEventListener('pointerup', drop);
+  box.addEventListener('pointercancel', drop);
+  box.addEventListener('click', (e) => { if (Date.now() - moved < 400) { e.preventDefault(); e.stopPropagation(); } }, true);
+  box.addEventListener('dragstart', (e) => e.preventDefault());
+  box.addEventListener('keydown', (e) => { if (e.key === 'ArrowLeft') { hold(); go(i - 1); } else if (e.key === 'ArrowRight') { hold(); go(i + 1); } });
+  if ('IntersectionObserver' in window) new IntersectionObserver((es) => { seen = es[0].isIntersecting; paint(); }, { threshold: 0.15 }).observe(box);
   paint();
-  if (!still && N > 1) { const t = setInterval(() => { if (!box.isConnected) return clearInterval(t); if (document.hidden || Date.now() < wait) return; go(i + 1); }, 5500); }
+  if (!still && N > 1) { const t = setInterval(() => { if (!box.isConnected) return clearInterval(t); if (document.hidden || !seen || drag || Date.now() < wait) return; go(i + 1); }, 6500); }
   return box;
 }
 /** Moto de N+1 en grande, con pestañas para elegir y su ficha corta */
@@ -685,7 +767,7 @@ async function viewHome(scrollTo) {
   let pick = 0;
   const pintar = () => {
     const vis = applyF(enVenta);
-    const n1 = vis.filter((b) => b.owner_type !== 'particular');
+    const n1 = vis.filter((b) => b.owner_type !== 'particular').sort((a, b) => isZx(b) - isZx(a));
     const part = vis.filter((b) => b.owner_type === 'particular');
     const nF = activeF();
     const limpiar = (t) => h('button', { class: 'linkbtn', type: 'button', onclick: () => { clearF(); viewHome('buscar'); } }, t);
@@ -702,13 +784,15 @@ async function viewHome(scrollTo) {
   const bar = filterBar(enVenta, () => pintar());
   pintar();
   // Portada
-  const feat = enVenta.find((b) => b.owner_type !== 'particular' && b.photos[0]) || enVenta.find((b) => b.photos[0]);
+  const feat = enVenta.find((b) => isZx(b) && b.photos[0]) || enVenta.find((b) => b.owner_type !== 'particular' && b.photos[0]) || enVenta.find((b) => b.photos[0]);
+  const V = 'media/p3/v/';
+  const appOut = S.app_play_url || S.app_ios_url;
   const slides = [
-    { img: 'media/p3/c1-casco.jpg', pos: '68% center', eyebrow: 'Comunidad N+1 · Paraguay', title: () => [S.hero_titulo + ' ', h('em', {}, S.hero_verde)], btn: 'Ver motos en venta', href: '#/#motos' },
+    { img: V + 'c1.jpg', vid: V + 'c1.mp4', pos: '62% center', eyebrow: 'Comunidad N+1 · Paraguay', title: () => [S.hero_titulo + ' ', h('em', {}, S.hero_verde)], btn: 'Ver motos en venta', href: '#/#motos' },
     feat ? { dyn: true, img: feat.photos[0], eyebrow: `En venta${priceTxt(feat) ? ' · ' + priceTxt(feat) : ''}`, title: `${feat.brand} ${feat.model}`, btn: 'Ver la moto', href: `#/moto/${feat.id}` } : null,
-    { img: 'media/p3/c3-vender.jpg', pos: '62% center', eyebrow: 'Vendé con N+1', title: '¿Tenés una moto para vender?', btn: 'Quiero vender mi moto', href: '#/vender' },
-    { img: 'media/p3/c4-comunidad.jpg', pos: '72% center', eyebrow: 'Calendario motero · Paraguay', title: 'Rodá con la comunidad', btn: 'Ver rodadas y eventos', href: '#/#comunidad' },
-    { img: 'media/p3/c5-app.jpg', pos: '45% center', eyebrow: S.app_play_url || S.app_ios_url ? 'App N+1' : 'App N+1 · Muy pronto', title: 'Registrá tus rodadas', btn: 'Conocer la app', href: '#/#app' },
+    { img: V + 'c3.jpg', vid: V + 'c3.mp4', pos: '58% center', eyebrow: 'Vendé con N+1', title: '¿Tenés una moto para vender?', btn: 'Quiero vender mi moto', href: '#/vender' },
+    { img: V + 'c4.jpg', vid: V + 'c4.mp4', pos: '62% center', eyebrow: 'Calendario motero · Paraguay', title: 'Rodá con la comunidad', btn: 'Ver rodadas y eventos', href: '#/#comunidad' },
+    { img: V + 'c5.jpg', vid: V + 'c5.mp4', pos: '66% center', eyebrow: 'App N+1', title: 'Registrá tus rodadas', btn: appOut ? 'Descargar la app' : 'Próximamente', href: '#/#app', soon: !appOut },
   ].filter(Boolean);
   // Comunidad: lo que viene del calendario de eventos
   const today = new Date().toISOString().slice(0, 10);
@@ -729,12 +813,12 @@ async function viewHome(scrollTo) {
     h('section', { class: 'sec', id: 'comunidad' }, wrap(
       secHead('Comunidad N+1 · Paraguay', 'Rodá con la comunidad'),
       h('div', { class: 'mz rv' },
-        tile('#/#eventos', 'media/p3/t1-ruta.jpg', 'Motociclista en una BMW deportiva rodando por la ruta',
-          tileTx(null, 'Rodadas y eventos', nEv ? `Calendario motero · ${nEv} ${nEv === 1 ? 'evento' : 'eventos'} en todo el país` : 'El calendario motero de Paraguay')),
-        tile('#/#eventos', 'media/p3/t2-estacion.jpg', 'Motociclista junto a su moto en la estación, con palmeras de fondo',
-          tileTx(dom ? (dom.status === 'proximamente' ? 'Próximamente · los domingos' : 'Todos los domingos') : 'Los domingos', dom ? dom.title : 'Juntadas N+1')),
-        tile('#/#eventos', 'media/p3/t3-frente.jpg', 'Motociclista de frente sobre una moto deportiva en la ruta',
-          tileTx(soon ? `${soon.status === 'proximamente' ? 'Próximamente' : evWhen(soon)} · ${(soon.price_note || 'Con entrada').toLowerCase()}` : 'Comunidad', soon ? soon.title : 'Evento N+1'))),
+        tile('#/#eventos', V + 't1.jpg', 'Motociclista en una BMW deportiva rodando por la ruta',
+          tileTx(null, 'Rodadas y eventos', nEv ? `Calendario motero · ${nEv} ${nEv === 1 ? 'evento' : 'eventos'} en todo el país` : 'El calendario motero de Paraguay'), null, V + 't1.mp4'),
+        tile('#/#eventos', V + 't2.jpg', 'Motociclista llegando a la estación Petromax, con palmeras de fondo',
+          tileTx(dom ? (dom.status === 'proximamente' ? 'Próximamente · los domingos' : 'Todos los domingos') : 'Los domingos', dom ? dom.title : 'Juntadas N+1'), null, V + 't2.mp4'),
+        tile('#/#eventos', V + 't3.jpg', 'Dos motos deportivas rodando juntas por la ruta',
+          tileTx(soon ? `${soon.status === 'proximamente' ? 'Próximamente' : evWhen(soon)} · ${(soon.price_note || 'Con entrada').toLowerCase()}` : 'Comunidad', soon ? soon.title : 'Evento N+1'), null, V + 't3.mp4')),
       h('div', { class: 'mz-links rv' },
         h('a', { href: '#/#buscan' }, h('b', {}, 'Busco moto →'), h('span', {}, 'Publicá qué moto querés y cuánto pagarías.')),
         h('a', { href: '#/#accesorios' }, h('b', {}, 'Accesorios →'), h('span', {}, 'Vendé el casco, escape o baúl que ya no usás.')),
@@ -742,13 +826,13 @@ async function viewHome(scrollTo) {
     eventsSection(evs),
     h('section', { class: 'sec', id: 'capitulos' }, wrap(
       secHead('N+1 en video', 'Capítulos', h('a', { class: 'more', href: 'https://youtube.com/@nmasun1', ...EXT }, 'Ver el canal de YouTube →')),
-      h('div', { class: 'caps rv' }, CAPITULOS.map(([c, img, alt, tag, name]) => tile(igReel(c), 'media/p3/' + img, alt, [h('span', { class: 'play', 'aria-hidden': 'true' }), tileTx(tag, name)], EXT))))),
+      h('div', { class: 'caps rv' }, CAPITULOS.map(([c, img, alt, tag, name]) => tile(igReel(c), 'media/p3/' + img, alt, [h('span', { class: 'play', 'aria-hidden': 'true' }), tileTx(tag, name)], { ...EXT, onclick: reelClick(c, name) }))))),
     h('section', { class: 'sec', id: 'entrevistas' }, wrap(
       h('div', { class: 'sec-head rv' }, h('div', {},
         h('span', { class: 'kicker' }, `Entrevistas · ${ENTREVISTAS.length} motos`), h('h2', {}, 'Motos entrevistadas'),
-        h('p', { class: 'lead' }, 'Cada moto tiene un dueño con algo para contar. Tocá una y mirá la entrevista en Instagram.'))),
+        h('p', { class: 'lead' }, 'Cada moto tiene un dueño con algo para contar. Tocá una y mirá la entrevista acá mismo.'))),
       h('div', { class: 'ents rv' },
-        ENTREVISTAS.map(([c, brand, model, name, handle]) => h('a', { class: 'ent', href: igReel(c), ...EXT, 'aria-label': `${brand} ${model}${name ? ' de ' + name : ''}, ver la entrevista en Instagram` },
+        ENTREVISTAS.map(([c, brand, model, name, handle]) => h('a', { class: 'ent', href: igReel(c), ...EXT, onclick: reelClick(c, `${brand} ${model}`), 'aria-label': `${brand} ${model}${name ? ' de ' + name : ''}, ver la entrevista` },
           h('div', { class: 'ent-ph' }, h('img', { src: `media/p3/e/${c}.jpg`, alt: '', loading: 'lazy' }), h('i', { 'aria-hidden': 'true' })),
           h('div', { class: 'ent-in' }, h('small', {}, brand), h('b', {}, model), name ? h('span', {}, name) : null, handle ? h('span', {}, '@' + handle) : null))),
         h('a', { class: 'ent-cta', href: INSTAGRAM, ...EXT },
@@ -793,6 +877,7 @@ async function viewHome(scrollTo) {
       h('div', {}, h('h2', {}, S.cta_titulo), h('p', {}, S.cta_texto)),
       contactBtn(num, null, 'btn'))),
   ));
+  watchVideos($main);
   if (scrollTo) document.getElementById(scrollTo)?.scrollIntoView();
   else window.scrollTo(0, 0);
 }
@@ -960,7 +1045,7 @@ function negocioSection(num) {
 function appSection(S) {
   const store = (url, label, sub) => url
     ? h('a', { class: 'store', href: url, target: '_blank', rel: 'noopener' }, h('small', {}, sub), h('b', {}, label))
-    : h('span', { class: 'store soon', 'aria-disabled': 'true' }, h('small', {}, 'Muy pronto en'), h('b', {}, label));
+    : h('span', { class: 'store soon', 'aria-disabled': 'true' }, h('small', {}, 'Próximamente en'), h('b', {}, label));
   return h('section', { class: 'sec', id: 'app' }, h('div', { class: 'wrap' }, h('div', { class: 'appbox' },
     h('div', {},
       h('span', { class: 'kicker' }, 'APP N+1'),

@@ -7,20 +7,30 @@
 /* Encabezado y pie (toda la web) */
 .top{background:var(--card);backdrop-filter:none;border-bottom:1px solid var(--line2)}
 .brand span{font-family:var(--sc);font-weight:600;font-size:18px;letter-spacing:4px}
-.nav{font-family:var(--sc);font-weight:600;font-size:15.5px;letter-spacing:.7px;text-transform:uppercase;gap:2px 14px}
+.nav{font-family:var(--sc);font-weight:600;font-size:17px;letter-spacing:1.4px;text-transform:uppercase}
 .foot{border-top:1px solid var(--line2)}
 .top .btn{border-radius:0;font-family:var(--sc);font-weight:700;font-size:16px;letter-spacing:1.2px;text-transform:uppercase}
-@media (min-width:901px){.top-in{flex-wrap:nowrap}.nav{flex:1 1 auto;justify-content:center}.acct{flex:0 0 auto;flex-wrap:nowrap;white-space:nowrap}}
-@media (max-width:1240px){.nav{font-size:14.5px;letter-spacing:.3px;gap:0 10px}.nav a{padding:5px 0}}
-@media (max-width:900px){.top-in{gap:4px 14px;padding-top:10px;padding-bottom:6px}.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 -20px;padding:0 20px;gap:0 18px}.nav::-webkit-scrollbar{display:none}.nav{font-size:16px;letter-spacing:.8px}.nav a{padding:10px 0}}
+/* Computadora: logo y cuenta arriba; el menú abajo, a todo el ancho y bien separado */
+@media (min-width:901px){
+  .top-in{flex-wrap:wrap;gap:0 20px;padding-top:12px;padding-bottom:0}
+  .acct{margin-left:auto;flex-wrap:nowrap;white-space:nowrap}
+  .nav{order:3;flex:1 1 100%;justify-content:space-between;gap:0 26px;margin-top:10px;border-top:1px solid var(--line2)}
+  .nav a{padding:11px 0 12px}
+  section[id],span[id]{scroll-margin-top:118px}
+}
+@media (min-width:901px) and (max-width:1100px){.nav{font-size:15.5px;letter-spacing:.9px;gap:0 14px}}
+@media (max-width:900px){.top-in{gap:4px 14px;padding-top:10px;padding-bottom:6px}.nav{order:3;flex:1 1 100%;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:none;margin:0 -20px;padding:0 20px;gap:0 26px;font-size:16px;letter-spacing:1px}.nav::-webkit-scrollbar{display:none}.nav a{padding:10px 0}}
 @media (max-width:480px){.brand img{height:28px}.brand span{font-size:15px;letter-spacing:2.5px}.top .btn{min-height:38px;padding:0 14px;font-size:15px}}
 
 /* ---------- Portada con fotos ---------- */
-.cv{position:relative;overflow:hidden;background:#000;height:min(80vh,720px);min-height:500px;border-bottom:1px solid var(--line2)}
+.cv{position:relative;overflow:hidden;touch-action:pan-y;user-select:none;-webkit-user-select:none;cursor:grab;background:#000;height:min(80vh,720px);min-height:500px;border-bottom:1px solid var(--line2)}
 .cv-trk{display:flex;height:100%;transition:transform .55s cubic-bezier(.3,.7,.2,1);touch-action:pan-y}
 .cv-trk.now{transition:none}
 .cv-s{position:relative;flex:0 0 100%;height:100%;overflow:hidden}
-.cv-s>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.cv.dragging{cursor:grabbing}
+.cv-s>img,.cv-s>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;-webkit-user-drag:none;pointer-events:none}
+@keyframes kb3{from{transform:scale(1)}to{transform:scale(1.07)}}
+.cv-s.on>img.kb{animation:kb3 9s ease-out both}
 .cv-shade{position:absolute;inset:0;background:linear-gradient(88deg,#000 1.3%,rgba(0,0,0,.55) 41%,rgba(0,0,0,0) 75%)}
 .cv-s.dyn .cv-shade{background:linear-gradient(88deg,#000 0%,rgba(0,0,0,.74) 42%,rgba(0,0,0,.12) 88%)}
 .cv-tx{position:absolute;left:max(20px,calc((100% - 1200px)/2 + 20px));top:50%;transform:translateY(-50%);width:min(620px,calc(100% - 40px));display:flex;flex-direction:column;align-items:flex-start;gap:18px}
@@ -29,6 +39,7 @@
 .cv-t em{display:block;font-style:normal;color:var(--green)}
 .cv-b{display:inline-flex;align-items:center;min-height:50px;padding:0 24px;margin-top:6px;background:rgba(66,66,66,.72);backdrop-filter:blur(6px);color:#fff;text-decoration:none;font-family:var(--sc);font-weight:700;font-size:17px;letter-spacing:1.6px;text-transform:uppercase;transition:background .2s,color .2s}
 .cv-b:hover,.cv-b:focus-visible{background:var(--green);color:#0b0b0b}
+.cv-soon{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;margin-top:6px;background:rgba(11,11,11,.8);border:1px solid var(--green);color:var(--green);font-family:var(--sc);font-weight:600;font-size:16px;letter-spacing:3px;text-transform:uppercase}
 .cv-dots{position:absolute;left:max(20px,calc((100% - 1200px)/2 + 20px));bottom:26px;display:flex;gap:8px}
 .cv-dots button{width:30px;height:28px;padding:0;border:0;background:none;cursor:pointer;transition:width .3s}
 .cv-dots button::before{content:"";display:block;height:3px;background:rgba(255,255,255,.3);transition:background .3s}
@@ -79,8 +90,8 @@
 
 /* ---------- Mosaicos y tarjetas con foto ---------- */
 .tile{position:relative;display:block;overflow:hidden;background:var(--card);color:#fff;text-decoration:none}
-.tile>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .7s}
-a.tile:hover>img{transform:scale(1.05)}
+.tile>img,.tile>video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:transform .7s}
+a.tile:hover>img,a.tile:hover>video{transform:scale(1.05)}
 .tile .sh{position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.05) 35%,rgba(0,0,0,.88) 100%)}
 .tile .tx{position:absolute;left:22px;right:22px;bottom:18px}
 .tile .tx small{display:block;font-family:var(--sc);font-weight:600;font-size:14px;letter-spacing:2.5px;text-transform:uppercase;color:var(--green)}
@@ -172,12 +183,17 @@ a.tile:hover>img{transform:scale(1.05)}
 .cta3 h2{font-family:var(--sc);font-weight:600;font-size:48px;line-height:1.08;letter-spacing:.4px}
 .cta3 p{margin:8px 0 0;max-width:560px;font-size:18px;color:#dcdcdc}
 
+/* Reel de Instagram dentro de la web */
+.reel-in{display:flex;flex-direction:column;align-items:center;gap:12px}
+.reel-in iframe{width:min(92vw,400px);height:min(76vh,700px);border:0;background:#fff}
+.reel-lb .btn{border-radius:0}
+
 /* Aparición suave al bajar (solo donde el navegador lo soporta) */
 @keyframes rise3{from{opacity:0;transform:translateY(26px)}}
 @supports (animation-timeline:view()){
   @media (prefers-reduced-motion:no-preference){.p3 .rv{animation:rise3 linear both;animation-timeline:view();animation-range:entry 0% entry 40%}}
 }
-@media (prefers-reduced-motion:reduce){.cv-trk{transition:none}}
+@media (prefers-reduced-motion:reduce){.cv-trk{transition:none}.cv-s.on>img.kb{animation:none}}
 
 /* ---------- Tableta y celular ---------- */
 @media (max-width:1000px){
